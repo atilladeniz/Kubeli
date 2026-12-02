@@ -1,6 +1,14 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   DndContext,
@@ -39,7 +47,12 @@ import { getNamespaceColor } from "@/lib/utils/colors";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Column, ContextMenuItemDef, SortDirection } from "../types";
 import { ResourceActionsMenu } from "./ResourceActionsMenu";
-import { SortableColumnHead } from "./SortableColumnHead";
+import {
+  SortableColumnHead,
+  measureClassWidth,
+  measureContentWidth,
+} from "./SortableColumnHead";
+import { MIN_COLUMN_WIDTH } from "@/lib/stores/table-columns-store";
 import { renderMenuItems, type MenuSlots } from "./menu-items";
 import {
   isNavigationKey,
@@ -263,6 +276,25 @@ export function ResourceTable<T>({
     onColumnWidthsChange?.({ ...widths, [key]: width });
   };
   const tableScope = useId();
+
+  // Without saved widths, size every column like a double-click on its edge
+  // would: header and content in full, never cut off. Measured on mount, on
+  // reset, and when the row count or column set changes; leftover space is
+  // spread over the columns by the fixed table layout.
+  const [autoWidths, setAutoWidths] = useState<Record<string, number>>({});
+  const hasUserWidths = Object.keys(columnWidths).length > 0;
+  const columnSignature = columns.map((c) => String(c.key)).join("\u0000");
+  useLayoutEffect(() => {
+    const row = headerRowRef.current;
+    const table = row?.closest("table");
+    if (hasUserWidths || !row || !table) return;
+    setAutoWidths(
+      measureAutoWidths(row, table, columns, hasBulkActions ? 1 : 0)
+    );
+    // columns is a new array on most renders; its key set is what matters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasUserWidths, columnSignature, data.length, hasBulkActions]);
+
   // A class, not body.style.cursor: globals.css forces `cursor: default
   // !important` on every element, which an inline style can't beat.
   const setDragCursor = (dragging: boolean) => {
@@ -370,7 +402,9 @@ export function ResourceTable<T>({
   // declared; otherwise fall back to content-sized auto layout.
   // A user-resized column needs fixed layout too, or the width is only a hint.
   const hasFixedWidths =
-    columns.some((c) => c.width) || Object.keys(columnWidths).length > 0;
+    columns.some((c) => c.width) ||
+    hasUserWidths ||
+    Object.keys(autoWidths).length > 0;
 
   return (
     // overscroll-none kills the elastic bounce that left ghost rows above/below
@@ -438,6 +472,7 @@ export function ResourceTable<T>({
                   column={column}
                   width={
                     columnWidths[String(column.key)] ??
+                    (hasUserWidths ? undefined : autoWidths[String(column.key)]) ??
                     // A column that appears after widths were saved (shown
                     // again, new in an update, dynamic CRD column) would
                     // otherwise share the leftover with the filler.
@@ -502,4 +537,42 @@ export function ResourceTable<T>({
       </DndContext>
     </div>
   );
+}
+
+/**
+ * Content widths for every column: squeeze all of them under fixed layout,
+ * measure, then hand the table back untouched.
+ */
+function measureAutoWidths<T>(
+  row: HTMLTableRowElement,
+  table: HTMLTableElement,
+  columns: Column<T>[],
+  leadingCells: number
+): Record<string, number> {
+  const heads = Array.from(
+    row.querySelectorAll<HTMLElement>("th[data-column-key]")
+  );
+  const previous = heads.map((h) => h.style.width);
+  const { tableLayout, width, minWidth } = table.style;
+  table.style.tableLayout = "fixed";
+  table.style.width = "1px";
+  table.style.minWidth = "0";
+  heads.forEach((h) => (h.style.width = `${MIN_COLUMN_WIDTH}px`));
+
+  const widths: Record<string, number> = {};
+  columns.forEach((column, i) => {
+    const th = heads[i];
+    if (!th) return;
+    widths[String(column.key)] = Math.max(
+      MIN_COLUMN_WIDTH,
+      // The view's declared width stays a floor: metric cells grow once
+      // their data arrives, after this measurement.
+      measureClassWidth(column.width),
+      measureContentWidth(th, table, i + 1 + leadingCells)
+    );
+  });
+
+  heads.forEach((h, i) => (h.style.width = previous[i]));
+  Object.assign(table.style, { tableLayout, width, minWidth });
+  return widths;
 }

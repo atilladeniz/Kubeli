@@ -72,23 +72,10 @@ export function SortableColumnHead<T>({
     const others = table.offsetWidth - th.offsetWidth;
     th.style.width = `${MIN_COLUMN_WIDTH}px`;
     table.style.width = `${others + MIN_COLUMN_WIDTH}px`;
-    const label = th.querySelector<HTMLElement>(".truncate");
-    let fit = label
-      ? th.scrollWidth - label.clientWidth + label.scrollWidth
-      : th.scrollWidth;
-    table
-      .querySelectorAll<HTMLTableCellElement>(
-        `tbody tr > td:nth-child(${cellIndex})`,
-      )
-      .forEach((td) => {
-        if (td.colSpan > 1) return; // virtualizer spacer rows
-        let inner = 0;
-        td.querySelectorAll<HTMLElement>("*").forEach((el) => {
-          inner = Math.max(inner, el.scrollWidth - el.clientWidth);
-        });
-        fit = Math.max(fit, td.scrollWidth + inner);
-      });
-    fit = Math.max(minColumnWidth(), Math.ceil(fit) + 2);
+    const fit = Math.max(
+      minColumnWidth(),
+      measureContentWidth(th, table, cellIndex),
+    );
     th.style.width = `${fit}px`;
     onResize?.(key, fit);
     release();
@@ -227,8 +214,37 @@ export function columnDragCss(
       0 6px 16px -6px rgb(0 0 0 / 0.5); }`;
 }
 
+/**
+ * Width that shows a column's header label and every rendered cell in full.
+ * Call it while the column is squeezed narrow, so the content overflows and
+ * scrollWidth reports how much room it really needs.
+ */
+export function measureContentWidth(
+  th: HTMLElement,
+  table: HTMLTableElement,
+  cellIndex: number,
+): number {
+  const label = th.querySelector<HTMLElement>(".truncate");
+  let fit = label
+    ? th.scrollWidth - label.clientWidth + label.scrollWidth
+    : th.scrollWidth;
+  table
+    .querySelectorAll<HTMLTableCellElement>(
+      `tbody tr > td:nth-child(${cellIndex})`,
+    )
+    .forEach((td) => {
+      if (td.colSpan > 1) return; // virtualizer spacer rows
+      let inner = 0;
+      td.querySelectorAll<HTMLElement>("*").forEach((el) => {
+        inner = Math.max(inner, el.scrollWidth - el.clientWidth);
+      });
+      fit = Math.max(fit, td.scrollWidth + inner);
+    });
+  return Math.ceil(fit) + 2;
+}
+
 /** Pixel width of a Tailwind width class such as "w-44"; 0 if none. */
-function measureClassWidth(className: string | undefined): number {
+export function measureClassWidth(className: string | undefined): number {
   if (!className) return 0;
   const probe = document.createElement("div");
   probe.className = className;

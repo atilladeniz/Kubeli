@@ -130,19 +130,14 @@ describe("ResourceTable virtualization", () => {
     );
   });
 
-  it("uses table-fixed only when columns declare widths", () => {
-    const auto = render(<ResourceTable {...baseProps} data={makeItems(3)} />);
-    expect(auto.container.querySelector("table")?.className).not.toContain("table-fixed");
-    auto.unmount();
-
-    const fixed = render(
-      <ResourceTable
-        {...baseProps}
-        columns={[{ key: "name", label: "Name", width: "w-64" }, columns[1]]}
-        data={makeItems(3)}
-      />
-    );
-    expect(fixed.container.querySelector("table")?.className).toContain("table-fixed");
+  it("sizes every column to its content when no widths are saved", () => {
+    // Regression: content-sized defaults cut off headers like "AGE" with
+    // its sort chevron; columns now start out like an auto-fit.
+    const { container } = render(<ResourceTable {...baseProps} data={makeItems(3)} />);
+    expect(container.querySelector("table")?.className).toContain("table-fixed");
+    container.querySelectorAll<HTMLElement>("th[data-column-key]").forEach((th) => {
+      expect(parseInt(th.style.width, 10)).toBeGreaterThan(0);
+    });
   });
 });
 
