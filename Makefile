@@ -743,7 +743,7 @@ version-bump: ## Bump version interactively (or use TYPE=patch|minor|major)
 	echo "$(CYAN)Updating tauri.conf.json...$(RESET)"; \
 	sed -i '' "s/\"version\": \"$$OLD_VERSION\"/\"version\": \"$$NEW_VERSION\"/" src-tauri/tauri.conf.json; \
 	echo "$(CYAN)Syncing Cargo.lock...$(RESET)"; \
-	cd src-tauri && cargo generate-lockfile --quiet; \
+	cd src-tauri && cargo update --workspace --quiet; \
 	echo "$(GREEN)✓ Version bumped from $$OLD_VERSION to $$NEW_VERSION$(RESET)"; \
 	echo "$(CYAN)Updated files:$(RESET)"; \
 	echo "  - package.json"; \
