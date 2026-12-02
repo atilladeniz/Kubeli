@@ -567,3 +567,26 @@ describe("ResourceTable double-click auto-fit", () => {
     expect(onColumnWidthsChange).not.toHaveBeenCalled();
   });
 });
+
+describe("ResourceTable double-click matches the default width", () => {
+  it("does not go below the view's declared width, like the automatic width", () => {
+    // Regression: auto widths use the declared width as a floor, the
+    // double-click didn't, so it stored a narrower width and the layout
+    // stayed marked as customized.
+    // jsdom: content measures ~2px, the declared class measures 800px.
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        columns={[{ key: "name", label: "Name", width: "w-40" }, columns[1]]}
+        data={makeItems(1)}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />,
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]',
+    )!;
+    fireEvent.doubleClick(handle);
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
+  });
+});

@@ -76,8 +76,13 @@ export function SortableColumnHead<T>({
     const others = table.offsetWidth - th.offsetWidth;
     th.style.width = `${MIN_COLUMN_WIDTH}px`;
     table.style.width = `${others + MIN_COLUMN_WIDTH}px`;
+    // Same rule as the automatic widths in ResourceTable (content, with the
+    // view's declared width as a floor), so a double-click on an untouched
+    // column lands exactly on its default width. Only the 360px cap of the
+    // automatic widths doesn't apply: a double-click shows everything.
     const fit = Math.max(
       minColumnWidth(table),
+      measureClassWidth(column.width),
       measureContentWidth(th, table, cellIndex),
     );
     // Already fitted: leave the layout alone. Saving would freeze every
