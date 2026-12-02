@@ -71,6 +71,9 @@ const contextMenuSlots: MenuSlots = {
 
 const ROW_HEIGHT = 44;
 const FALLBACK_COLUMN_WIDTH = 150;
+/** Cap for automatic widths, so one long text (e.g. an event message) can't
+ * push the table off screen. A double-click on the edge still fits fully. */
+const AUTO_MAX_COLUMN_WIDTH = 360;
 const OVERSCAN = 10;
 
 interface ResourceTableProps<T> {
@@ -563,13 +566,14 @@ function measureAutoWidths<T>(
   columns.forEach((column, i) => {
     const th = heads[i];
     if (!th) return;
-    widths[String(column.key)] = Math.max(
-      MIN_COLUMN_WIDTH,
-      // The view's declared width stays a floor: metric cells grow once
-      // their data arrives, after this measurement.
-      measureClassWidth(column.width),
+    // The view's declared width stays a floor: metric cells grow once their
+    // data arrives, after this measurement.
+    const floor = Math.max(MIN_COLUMN_WIDTH, measureClassWidth(column.width));
+    const content = Math.min(
+      AUTO_MAX_COLUMN_WIDTH,
       measureContentWidth(th, table, i + 1 + leadingCells)
     );
+    widths[String(column.key)] = Math.max(floor, content);
   });
 
   heads.forEach((h, i) => (h.style.width = previous[i]));

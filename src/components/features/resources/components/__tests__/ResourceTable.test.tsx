@@ -432,3 +432,14 @@ describe("columnDragCss", () => {
     }
   });
 });
+
+describe("ResourceTable automatic widths", () => {
+  it("caps automatic widths so one long text can't take over the table", () => {
+    // Regression: an event message measured several thousand px wide and
+    // pushed every other column off screen.
+    jest.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(5000);
+    const { container } = render(<ResourceTable {...baseProps} data={makeItems(1)} />);
+    const name = container.querySelector<HTMLElement>('th[data-column-key="name"]')!;
+    expect(name.style.width).toBe("360px");
+  });
+});
