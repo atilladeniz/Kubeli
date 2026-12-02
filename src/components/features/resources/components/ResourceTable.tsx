@@ -74,6 +74,8 @@ const FALLBACK_COLUMN_WIDTH = 150;
 /** Cap for automatic widths, so one long text (e.g. an event message) can't
  * push the table off screen. A double-click on the edge still fits fully. */
 const AUTO_MAX_COLUMN_WIDTH = 360;
+/** A saved width this close to the automatic width counts as automatic. */
+const AUTO_WIDTH_TOLERANCE = 2;
 const OVERSCAN = 10;
 
 interface ResourceTableProps<T> {
@@ -271,12 +273,18 @@ export function ResourceTable<T>({
   // table is fixed layout, unsized columns would otherwise get equal shares.
   // Saved widths of hidden columns are kept: the snapshot only sees the
   // rendered headers.
+  // Only widths that differ from the automatic width are stored. A column
+  // dragged or double-clicked back to its auto width drops out again, so a
+  // layout that matches the default is recognized as the default.
   const handleResizeColumn = (key: string, width: number) => {
-    const widths: Record<string, number> = { ...columnWidths };
-    headerRowRef.current
-      ?.querySelectorAll<HTMLElement>("th[data-column-key]")
-      .forEach((th) => (widths[th.dataset.columnKey!] = th.offsetWidth));
-    onColumnWidthsChange?.({ ...widths, [key]: width });
+    const widths: Record<string, number> = { ...columnWidths, [key]: width };
+    for (const [k, w] of Object.entries(widths)) {
+      const auto = autoWidths[k];
+      if (auto !== undefined && Math.abs(w - auto) <= AUTO_WIDTH_TOLERANCE) {
+        delete widths[k];
+      }
+    }
+    onColumnWidthsChange?.(widths);
   };
   const tableScope = useId();
 
@@ -319,23 +327,21 @@ export function ResourceTable<T>({
     measureElement: (el) => el.getBoundingClientRect().height || ROW_HEIGHT,
   });
 
-  // Without saved widths, size every column like a double-click on its edge
-  // would: header and content in full, never cut off. Leftover space is
-  // spread over the columns by the fixed table layout. Only the rendered rows
-  // can be measured, so this re-runs when the data or the virtual window
-  // changes and only ever grows a column, so typing a search or scrolling
-  // doesn't make columns jump. A reset or a new column set starts over.
+  // Every column's automatic width: like a double-click on its edge, header
+  // and content in full, never cut off. A saved width overrides it. Only the
+  // rendered rows can be measured, so this re-runs when the data or the
+  // virtual window changes and only ever grows a column, so typing a search
+  // or scrolling doesn't make columns jump. A new column set starts over.
   const [autoWidths, setAutoWidths] = useState<Record<string, number>>({});
-  const hasUserWidths = Object.keys(columnWidths).length > 0;
   const columnSignature = columns.map((c) => String(c.key)).join("\u0000");
-  const measureEpoch = `${hasUserWidths}|${columnSignature}|${hasBulkActions}`;
+  const measureEpoch = `${columnSignature}|${hasBulkActions}`;
   const measuredEpochRef = useRef<string | null>(null);
   const firstVirtualIndex = virtualizer.getVirtualItems()[0]?.index ?? 0;
   const virtualWindow = Math.floor(firstVirtualIndex / OVERSCAN);
   useLayoutEffect(() => {
     const row = headerRowRef.current;
     const table = row?.closest("table");
-    if (hasUserWidths || !row || !table) return;
+    if (!row || !table) return;
     // A resize or column drag owns the layout right now (freezeColumns sets
     // an inline table layout); measuring would snap its column back.
     if (table.style.tableLayout) return;
@@ -415,21 +421,22 @@ export function ResourceTable<T>({
     virtualRows.length > 0
       ? virtualizer.getTotalSize() - virtualRows[virtualRows.length - 1].end
       : 0;
-  // With user widths, an unsized filler column takes the leftover space, so
-  // narrowing one column doesn't stretch all the others.
-  const hasFiller = Object.keys(columnWidths).length > 0;
+  // Fixed layout (stable columns, no scroll jitter) whenever widths exist:
+  // declared by the view, saved by the user, or measured (autoWidths).
+  const hasFixedWidths =
+    columns.some((c) => c.width) ||
+    Object.keys(columnWidths).length > 0 ||
+    Object.keys(autoWidths).length > 0;
+  // The filler takes whatever space the columns don't use, like the empty
+  // area right of the last column in a spreadsheet. Columns then sit at
+  // exactly their auto or saved width, which is what makes "same as the
+  // default" detectable, and narrowing one never stretches the others.
+  const hasFiller = hasFixedWidths;
   const columnCount =
     columns.length +
     (hasBulkActions ? 1 : 0) +
     (contextMenuItems ? 1 : 0) +
     (hasFiller ? 1 : 0);
-  // Fixed layout (stable columns, no scroll jitter) only when widths are
-  // declared; otherwise fall back to content-sized auto layout.
-  // A user-resized column needs fixed layout too, or the width is only a hint.
-  const hasFixedWidths =
-    columns.some((c) => c.width) ||
-    hasUserWidths ||
-    Object.keys(autoWidths).length > 0;
 
   return (
     // overscroll-none kills the elastic bounce that left ghost rows above/below
@@ -498,10 +505,9 @@ export function ResourceTable<T>({
                   column={column}
                   width={
                     columnWidths[String(column.key)] ??
-                    (hasUserWidths ? undefined : autoWidths[String(column.key)]) ??
-                    // A column that appears after widths were saved (shown
-                    // again, new in an update, dynamic CRD column) would
-                    // otherwise share the leftover with the filler.
+                    autoWidths[String(column.key)] ??
+                    // Not measured yet (first frame): keep unsized columns
+                    // from collapsing next to the filler.
                     (hasFiller && !column.width ? FALLBACK_COLUMN_WIDTH : undefined)
                   }
                   sortKey={sortKey}

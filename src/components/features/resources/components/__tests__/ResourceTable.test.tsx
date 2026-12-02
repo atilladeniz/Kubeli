@@ -419,14 +419,42 @@ describe("ResourceTable column resize", () => {
     fire("pointermove", 40);
     fire("pointerup", 40);
 
-    expect(onColumnWidthsChange).toHaveBeenCalledWith(
-      expect.objectContaining({ hiddenCol: 300, name: 840, status: 800 }),
+    // Only the changed column is stored next to the existing hidden one;
+    // "status" stays on its automatic width.
+    expect(onColumnWidthsChange).toHaveBeenCalledWith({
+      hiddenCol: 300,
+      name: 840,
+    });
+  });
+
+  it("drops a saved width once it is back at the automatic width", () => {
+    // Regression: dragging a column back to where it started still left a
+    // saved width, so the layout stayed marked as customized.
+    // In jsdom every column measures to MIN_COLUMN_WIDTH (48px) automatically.
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        columnWidths={{ name: 200 }}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />,
     );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]',
+    )!;
+    const fire = (type: string, clientX: number) =>
+      handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+    // offsetWidth is mocked to 800; drag far left to hit the 48px floor
+    fire("pointerdown", 800);
+    fire("pointermove", 0);
+    fire("pointerup", 0);
+    expect(onColumnWidthsChange).toHaveBeenCalledWith({});
   });
 });
 
-describe("ResourceTable user widths fallback", () => {
-  it("gives an unsized column a fallback width once widths are saved", () => {
+describe("ResourceTable saved and automatic widths", () => {
+  it("keeps unsaved columns on their automatic width next to saved ones", () => {
     // Regression: a column without a saved width (shown again, new in an
     // update) shared the leftover space with the filler column.
     const { container } = render(
@@ -436,10 +464,10 @@ describe("ResourceTable user widths fallback", () => {
         columnWidths={{ name: 200 }}
       />,
     );
-    const status = container.querySelector<HTMLElement>(
-      'th[data-column-key="status"]',
-    )!;
-    expect(status.style.width).toBe("150px");
+    const th = (key: string) =>
+      container.querySelector<HTMLElement>(`th[data-column-key="${key}"]`)!;
+    expect(th("name").style.width).toBe("200px");
+    expect(th("status").style.width).toBe("48px");
   });
 });
 
