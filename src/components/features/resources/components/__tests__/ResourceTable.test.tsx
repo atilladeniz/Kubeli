@@ -481,3 +481,26 @@ describe("column measuring", () => {
     table.remove();
   });
 });
+
+describe("ResourceTable double-click auto-fit", () => {
+  it("saves nothing when the column already fits its content", () => {
+    // Regression: after a layout reset, a double-click that changed nothing
+    // still stored every width and marked the layout as customized.
+    // offsetWidth is 800 (beforeEach); content measures 798 + 2 slack.
+    jest.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(798);
+    jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(798);
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]'
+    )!;
+    fireEvent.doubleClick(handle);
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
+  });
+});

@@ -69,8 +69,9 @@ export function SortableColumnHead<T>({
   const autoFit = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
     const th = e.currentTarget.parentElement as HTMLElement;
-    const { table, release } = freezeColumns(th);
+    const { table, heads, previous, release } = freezeColumns(th);
     if (!table) return release();
+    const before = th.offsetWidth;
     // Squeeze the column, then read how far its content overflows.
     const others = table.offsetWidth - th.offsetWidth;
     th.style.width = `${MIN_COLUMN_WIDTH}px`;
@@ -79,6 +80,12 @@ export function SortableColumnHead<T>({
       minColumnWidth(table),
       measureContentWidth(th, table, cellIndex),
     );
+    // Already fitted: leave the layout alone. Saving would freeze every
+    // column and mark the layout as customized for a no-op.
+    if (Math.abs(fit - before) <= 1) {
+      heads.forEach((h, i) => (h.style.width = previous[i]));
+      return release();
+    }
     th.style.width = `${fit}px`;
     onResize?.(key, fit);
     release();
