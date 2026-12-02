@@ -7,6 +7,7 @@ import { useTabsStore } from "@/lib/stores/tabs-store";
 import {
   applyColumnPrefs,
   EMPTY_PREFS,
+  isColumnLayoutCustomized,
   useTableColumnsStore,
 } from "@/lib/stores/table-columns-store";
 import { useTranslations } from "next-intl";
@@ -101,6 +102,10 @@ export function ResourceList<T>({
   );
   const visibleColumns = useMemo(
     () => applyColumnPrefs(columns, prefs),
+    [columns, prefs]
+  );
+  const isCustomized = useMemo(
+    () => isColumnLayoutCustomized(columns, prefs),
     [columns, prefs]
   );
   const columnOptions = useMemo(
@@ -294,7 +299,9 @@ export function ResourceList<T>({
         onRefresh={onRefresh}
         columnOptions={columnOptions}
         onToggleColumn={handleToggleColumn}
-        onResetColumns={savedPrefs ? () => resetColumns(tableId) : undefined}
+        // Only offered (and the Columns button marked) when the layout differs
+        // from the view's default.
+        onResetColumns={isCustomized ? () => resetColumns(tableId) : undefined}
       />
 
       {error && (

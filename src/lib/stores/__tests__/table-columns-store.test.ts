@@ -1,4 +1,4 @@
-import { applyColumnPrefs, EMPTY_PREFS, MIN_COLUMN_WIDTH, useTableColumnsStore } from "../table-columns-store";
+import { applyColumnPrefs, EMPTY_PREFS, isColumnLayoutCustomized, MIN_COLUMN_WIDTH, useTableColumnsStore } from "../table-columns-store";
 
 const cols = ["name", "namespace", "status", "age"].map((key) => ({ key }));
 const keys = (c: { key: string }[]) => c.map((x) => x.key);
@@ -54,5 +54,24 @@ describe("useTableColumnsStore", () => {
     expect(useTableColumnsStore.getState().tables.pods.widths).toEqual({ name: MIN_COLUMN_WIDTH, age: 121 });
     s.setWidths("pods", { age: 80 });
     expect(useTableColumnsStore.getState().tables.pods.widths).toEqual({ age: 80 });
+  });
+});
+
+describe("isColumnLayoutCustomized", () => {
+  const prefs = (p: Partial<typeof EMPTY_PREFS>) => ({ ...EMPTY_PREFS, ...p });
+
+  it("is false for defaults, including a saved order equal to the default", () => {
+    expect(isColumnLayoutCustomized(cols, EMPTY_PREFS)).toBe(false);
+    expect(isColumnLayoutCustomized(cols, prefs({ order: ["name", "namespace", "status", "age"] }))).toBe(false);
+  });
+
+  it("is true for a changed order, a hidden column or a saved width", () => {
+    expect(isColumnLayoutCustomized(cols, prefs({ order: ["age", "name"] }))).toBe(true);
+    expect(isColumnLayoutCustomized(cols, prefs({ hidden: ["age"] }))).toBe(true);
+    expect(isColumnLayoutCustomized(cols, prefs({ widths: { name: 200 } }))).toBe(true);
+  });
+
+  it("ignores prefs for columns the view doesn't have", () => {
+    expect(isColumnLayoutCustomized(cols, prefs({ hidden: ["gone"], widths: { gone: 90 } }))).toBe(false);
   });
 });

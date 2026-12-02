@@ -1117,7 +1117,8 @@
     "exportSelected": "Ausgewählte exportieren",
     "resetColumns": "Layout zurücksetzen",
     "resizeColumn": "Ziehen zum Anpassen, Doppelklick passt an den Inhalt an",
-    "columnsHint": "Spaltenköpfe ziehen zum Verschieben"
+    "columnsHint": "Spaltenköpfe ziehen zum Verschieben",
+    "columnsCustomized": "Spalten (angepasst)"
   },
   "resourceDetail": {
     "overview": "Übersicht",

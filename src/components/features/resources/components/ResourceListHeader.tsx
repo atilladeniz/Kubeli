@@ -192,8 +192,22 @@ export function ResourceListHeader<T>({
           {columnOptions && onToggleColumn && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" title={t("resourceList.columns")}>
+                <Button
+                  variant="outline"
+                  className="relative"
+                  title={
+                    onResetColumns
+                      ? t("resourceList.columnsCustomized")
+                      : t("resourceList.columns")
+                  }
+                >
                   <Columns3 className="size-3.5" />
+                  {onResetColumns && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1 -right-1 size-2.5 rounded-full bg-primary ring-2 ring-background"
+                    />
+                  )}
                   <span className="hidden @2xl:inline">
                     {t("resourceList.columns")}
                   </span>

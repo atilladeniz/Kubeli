@@ -42,6 +42,18 @@ export function applyColumnPrefs<C extends { key: unknown }>(
   return (visible.length > 0 ? visible : ordered).map((k) => byKey.get(k)!);
 }
 
+/** True when the saved prefs change anything about the view's defaults. */
+export function isColumnLayoutCustomized<C extends { key: unknown }>(
+  columns: C[],
+  prefs: ColumnPrefs
+): boolean {
+  const keys = new Set(columns.map((c) => String(c.key)));
+  if (prefs.hidden.some((k) => keys.has(k))) return true;
+  if (Object.keys(prefs.widths).some((k) => keys.has(k))) return true;
+  const ordered = applyColumnPrefs(columns, { ...prefs, hidden: [] });
+  return ordered.some((c, i) => c !== columns[i]);
+}
+
 const update = (
   state: TableColumnsState,
   tableId: string,
