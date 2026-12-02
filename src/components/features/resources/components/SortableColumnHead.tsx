@@ -56,6 +56,9 @@ export function SortableColumnHead<T>({
     const startWidth = th.offsetWidth;
     let next = startWidth;
     handle.setPointerCapture(e.pointerId);
+    // Keep the resize cursor and highlight while the pointer leaves the handle.
+    handle.dataset.resizing = "true";
+    document.body.style.cursor = "col-resize";
     // Resize the DOM directly while dragging; commit once on release so the
     // persisted store isn't written on every pointermove. The table width
     // moves with the column, or fixed layout would spread the difference
@@ -71,6 +74,8 @@ export function SortableColumnHead<T>({
       handle.removeEventListener("pointercancel", up);
       if (next !== startWidth) onResize?.(key, next);
       else heads.forEach((h, i) => (h.style.width = previous[i]));
+      delete handle.dataset.resizing;
+      document.body.style.cursor = "";
       // React's classes (table-fixed + filler column) take over from here.
       if (table) {
         table.style.tableLayout = "";
@@ -124,7 +129,8 @@ export function SortableColumnHead<T>({
           onPointerDown={startResize}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={() => onResize(key, null)}
-          className="absolute inset-y-0 right-0 w-2 cursor-col-resize touch-none after:absolute after:inset-y-2 after:right-0.5 after:w-px after:bg-border hover:after:bg-primary"
+          style={{ cursor: "col-resize" }}
+          className="absolute inset-y-0 -right-1.5 z-10 w-3 touch-none transition-colors hover:bg-primary/15 data-[resizing]:bg-primary/15 after:absolute after:inset-y-2 after:left-1/2 after:w-px after:-translate-x-1/2 after:bg-border after:transition-all hover:after:inset-y-0 hover:after:w-0.5 hover:after:bg-primary data-[resizing]:after:inset-y-0 data-[resizing]:after:w-0.5 data-[resizing]:after:bg-primary"
         />
       )}
     </TableHead>
