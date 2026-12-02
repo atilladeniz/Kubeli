@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   DndContext,
@@ -262,7 +262,12 @@ export function ResourceTable<T>({
       .forEach((th) => (widths[th.dataset.columnKey!] = th.offsetWidth));
     onColumnWidthsChange?.({ ...widths, [key]: width });
   };
+  const tableScope = useId();
+  const setDragCursor = (cursor: string) => {
+    document.body.style.cursor = cursor;
+  };
   const handleColumnDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragCursor("");
     if (over && active.id !== over.id) {
       onReorderColumn?.(String(active.id), String(over.id));
     }
@@ -365,6 +370,7 @@ export function ResourceTable<T>({
     // can't renegotiate widths as rows scroll through the virtual window.
     <div
       ref={scrollRef}
+      data-table-scope={tableScope}
       className="h-full overflow-auto overscroll-none focus:outline-none"
       // The container holds the tab stop, not the rows: with virtualization a
       // per-row tabIndex would put thousands of stops in the tab order.
@@ -386,6 +392,8 @@ export function ResourceTable<T>({
         sensors={sensors}
         collisionDetection={closestCenter}
         modifiers={[restrictToHorizontalAxis]}
+        onDragStart={() => setDragCursor("grabbing")}
+        onDragCancel={() => setDragCursor("")}
         onDragEnd={handleColumnDragEnd}
       >
       <Table className={cn("w-full", hasFixedWidths && "min-w-max table-fixed")}>
@@ -413,8 +421,10 @@ export function ResourceTable<T>({
               items={columns.map((c) => String(c.key))}
               strategy={horizontalListSortingStrategy}
             >
-              {columns.map((column) => (
+              {columns.map((column, index) => (
                 <SortableColumnHead
+                  tableScope={tableScope}
+                  cellIndex={index + 1 + (hasBulkActions ? 1 : 0)}
                   key={String(column.key)}
                   column={column}
                   width={columnWidths[String(column.key)]}

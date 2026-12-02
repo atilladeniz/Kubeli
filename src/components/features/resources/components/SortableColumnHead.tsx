@@ -15,6 +15,10 @@ interface SortableColumnHeadProps<T> {
   onSort: (key: string) => void;
   onResize?: (key: string, width: number | null) => void;
   resizeLabel: string;
+  /** Scopes the column CSS to this table (value of data-table-scope). */
+  tableScope: string;
+  /** 1-based position of this column's cells within each row. */
+  cellIndex: number;
 }
 
 export function SortableColumnHead<T>({
@@ -25,6 +29,8 @@ export function SortableColumnHead<T>({
   onSort,
   onResize,
   resizeLabel,
+  tableScope,
+  cellIndex,
 }: SortableColumnHeadProps<T>) {
   const key = String(column.key);
   // Only the pointer listeners: the sortable `attributes` would turn the <th>
@@ -94,23 +100,31 @@ export function SortableColumnHead<T>({
       ref={setNodeRef}
       data-column-key={key}
       {...listeners}
-      style={{
-        width,
-        transform: transform
-          ? `translate3d(${transform.x}px, 0, 0)`
-          : undefined,
-        transition,
-      }}
+      style={{ width }}
       className={cn(
         "group/head relative text-xs font-medium tracking-wider bg-background cursor-grab select-none",
         column.width,
-        isDragging && "z-30 cursor-grabbing opacity-80 shadow-md",
+        isDragging && "cursor-grabbing",
       )}
     >
-      <div className="flex min-w-0 items-center gap-1">
+      {/* One rule moves the whole column (header and every body cell) while
+          dragging. A style rule instead of per-cell props, so the memoized
+          rows don't re-render on every pointer move. */}
+      {(transform || isDragging) && (
+        <style>
+          {columnDragCss(
+            tableScope,
+            cellIndex,
+            transform?.x ?? 0,
+            transition,
+            isDragging,
+          )}
+        </style>
+      )}
+      <div className="flex min-w-0 items-center gap-1.5">
         <GripVertical
           aria-hidden="true"
-          className="-ml-1.5 size-3.5 shrink-0 text-muted-foreground/40 transition-colors group-hover/head:text-muted-foreground"
+          className="ml-0.5 size-3.5 shrink-0 text-muted-foreground/40 transition-colors group-hover/head:text-muted-foreground"
         />
         {column.sortable ? (
           <button
@@ -144,4 +158,23 @@ export function SortableColumnHead<T>({
       )}
     </TableHead>
   );
+}
+
+function columnDragCss(
+  scope: string,
+  cellIndex: number,
+  x: number,
+  transition: string | undefined,
+  isDragging: boolean,
+): string {
+  const cells = `[data-table-scope="${scope}"] tr > :nth-child(${cellIndex})`;
+  const base = `transform: translate3d(${x}px, 0, 0); transition: ${transition ?? "none"}; will-change: transform;`;
+  if (!isDragging) return `${cells} { ${base} }`;
+  // The lifted column: opaque so it covers its neighbours, tinted, with
+  // edges, and above the other cells.
+  return `${cells} { ${base} position: relative; z-index: 5;
+    background-color: color-mix(in oklab, var(--primary) 7%, var(--background));
+    box-shadow: inset 1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent),
+      inset -1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent),
+      0 0 18px -4px rgb(0 0 0 / 0.45); }`;
 }
