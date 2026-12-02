@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
 import { TableHead } from "@/components/ui/table";
@@ -37,6 +38,61 @@ export function SortableColumnHead<T>({
   // into role="button" and break the column header semantics.
   const { listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: key });
+  const thRef = useRef<HTMLTableCellElement | null>(null);
+  const setRefs = useCallback(
+    (el: HTMLTableCellElement | null) => {
+      thRef.current = el;
+      setNodeRef(el);
+    },
+    [setNodeRef],
+  );
+  // Feed the pointer offset of the lifted column to its CSS rule.
+  const dragX = isDragging ? (transform?.x ?? 0) : null;
+  useLayoutEffect(() => {
+    if (dragX === null) return;
+    const root = thRef.current?.closest<HTMLElement>("[data-table-scope]");
+    root?.style.setProperty("--column-drag-x", `${dragX}px`);
+  }, [dragX]);
+
+  // Columns that must never clip (action buttons, badges) can't shrink below
+  // the width the view designed for them.
+  const minColumnWidth = () =>
+    column.noTruncate
+      ? Math.max(MIN_COLUMN_WIDTH, measureClassWidth(column.width))
+      : MIN_COLUMN_WIDTH;
+
+  // Double-click: fit the column to its widest content, like Excel. Only the
+  // rendered rows count; the virtualizer doesn't mount the rest.
+  const autoFit = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const th = e.currentTarget.parentElement as HTMLElement;
+    const { table, release } = freezeColumns(th);
+    if (!table) return release();
+    // Squeeze the column, then read how far its content overflows.
+    const others = table.offsetWidth - th.offsetWidth;
+    th.style.width = `${MIN_COLUMN_WIDTH}px`;
+    table.style.width = `${others + MIN_COLUMN_WIDTH}px`;
+    const label = th.querySelector<HTMLElement>(".truncate");
+    let fit = label
+      ? th.scrollWidth - label.clientWidth + label.scrollWidth
+      : th.scrollWidth;
+    table
+      .querySelectorAll<HTMLTableCellElement>(
+        `tbody tr > td:nth-child(${cellIndex})`,
+      )
+      .forEach((td) => {
+        if (td.colSpan > 1) return; // virtualizer spacer rows
+        let inner = 0;
+        td.querySelectorAll<HTMLElement>("*").forEach((el) => {
+          inner = Math.max(inner, el.scrollWidth - el.clientWidth);
+        });
+        fit = Math.max(fit, td.scrollWidth + inner);
+      });
+    fit = Math.max(minColumnWidth(), Math.ceil(fit) + 2);
+    th.style.width = `${fit}px`;
+    onResize?.(key, fit);
+    release();
+  };
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     // Keep the pointerdown away from the dnd-kit listeners on the <th>.
@@ -44,26 +100,9 @@ export function SortableColumnHead<T>({
     e.preventDefault();
     const handle = e.currentTarget;
     const th = handle.parentElement as HTMLElement;
-    const table = th.closest("table");
-    // Freeze every column at its current width under fixed layout, so tables
-    // that were content-sized don't reflow while one column is dragged.
-    const heads = Array.from(
-      th.parentElement?.querySelectorAll<HTMLElement>("th[data-column-key]") ??
-        [],
-    );
-    const previous = heads.map((h) => h.style.width);
-    const frozen = heads.map((h) => h.offsetWidth);
-    heads.forEach((h, i) => (h.style.width = `${frozen[i]}px`));
+    const { table, heads, previous, release } = freezeColumns(th);
     const startTableWidth = table?.offsetWidth ?? 0;
-    if (table) {
-      table.style.tableLayout = "fixed";
-      table.style.minWidth = "0";
-    }
-    // Columns that must never clip (action buttons, badges) can't shrink below
-    // the width the view designed for them.
-    const minWidth = column.noTruncate
-      ? Math.max(MIN_COLUMN_WIDTH, measureClassWidth(column.width))
-      : MIN_COLUMN_WIDTH;
+    const minWidth = minColumnWidth();
     const startX = e.clientX;
     const startWidth = th.offsetWidth;
     let next = startWidth;
@@ -88,12 +127,7 @@ export function SortableColumnHead<T>({
       else heads.forEach((h, i) => (h.style.width = previous[i]));
       delete handle.dataset.resizing;
       document.body.classList.remove("cursor-col-resize");
-      // React's classes (table-fixed + filler column) take over from here.
-      if (table) {
-        table.style.tableLayout = "";
-        table.style.minWidth = "";
-        table.style.width = "";
-      }
+      release();
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
@@ -102,7 +136,7 @@ export function SortableColumnHead<T>({
 
   return (
     <TableHead
-      ref={setNodeRef}
+      ref={setRefs}
       data-column-key={key}
       {...listeners}
       style={{ width }}
@@ -156,7 +190,7 @@ export function SortableColumnHead<T>({
           title={resizeLabel}
           onPointerDown={startResize}
           onClick={(e) => e.stopPropagation()}
-          onDoubleClick={() => onResize(key, null)}
+          onDoubleClick={autoFit}
           className="absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none transition-colors hover:bg-primary/15 data-[resizing]:bg-primary/15 after:absolute after:inset-y-2 after:left-1/2 after:w-px after:-translate-x-1/2 after:bg-border after:transition-all hover:after:inset-y-0 hover:after:w-0.5 hover:after:bg-primary data-[resizing]:after:inset-y-0 data-[resizing]:after:w-0.5 data-[resizing]:after:bg-primary"
         />
       )}
@@ -172,15 +206,23 @@ function columnDragCss(
   isDragging: boolean,
 ): string {
   const cells = `[data-table-scope="${scope}"] tr > :nth-child(${cellIndex})`;
-  const base = `transform: translate3d(${x}px, 0, 0); transition: ${transition ?? "none"}; will-change: transform;`;
-  if (!isDragging) return `${cells} { ${base} }`;
-  // The lifted column: opaque so it covers its neighbours, tinted, with
-  // edges, and above the other cells.
-  return `${cells} { ${base} position: relative; z-index: 5;
+  if (!isDragging) {
+    // Neighbours only move when the drop target changes, then animate.
+    return `${cells} { transform: translate3d(${x}px, 0, 0); transition: ${transition ?? "none"}; }`;
+  }
+  // The lifted column follows the pointer through a custom property set on
+  // the table container, so this rule's text stays the same on every move
+  // and the stylesheet isn't re-parsed per frame. Shadow blur only on the
+  // header cell: a blurred shadow on every body cell is the costly part.
+  const header = `[data-table-scope="${scope}"] thead tr > :nth-child(${cellIndex})`;
+  return `${cells} { transform: translate3d(var(--column-drag-x, 0px), 0, 0);
+    will-change: transform; position: relative; z-index: 5;
     background-color: color-mix(in oklab, var(--primary) 7%, var(--background));
     box-shadow: inset 1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent),
+      inset -1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent); }
+  ${header} { box-shadow: inset 1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent),
       inset -1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent),
-      0 0 18px -4px rgb(0 0 0 / 0.45); }`;
+      0 6px 16px -6px rgb(0 0 0 / 0.5); }`;
 }
 
 /** Pixel width of a Tailwind width class such as "w-44"; 0 if none. */
@@ -193,4 +235,31 @@ function measureClassWidth(className: string | undefined): number {
   const width = probe.offsetWidth;
   probe.remove();
   return width;
+}
+
+/**
+ * Freeze every column of the header row at its current width under fixed
+ * layout, so content-sized tables don't reflow while one column changes.
+ * `release` hands the table back to React's classes (table-fixed + filler).
+ */
+function freezeColumns(th: HTMLElement) {
+  const table = th.closest("table");
+  const heads = Array.from(
+    th.parentElement?.querySelectorAll<HTMLElement>("th[data-column-key]") ??
+      [],
+  );
+  const previous = heads.map((h) => h.style.width);
+  const frozen = heads.map((h) => h.offsetWidth);
+  heads.forEach((h, i) => (h.style.width = `${frozen[i]}px`));
+  if (table) {
+    table.style.tableLayout = "fixed";
+    table.style.minWidth = "0";
+  }
+  const release = () => {
+    if (!table) return;
+    table.style.tableLayout = "";
+    table.style.minWidth = "";
+    table.style.width = "";
+  };
+  return { table, heads, previous, release };
 }

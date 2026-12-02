@@ -1116,7 +1116,7 @@
     "deleteSelected": "Ausgewählte löschen",
     "exportSelected": "Ausgewählte exportieren",
     "resetColumns": "Layout zurücksetzen",
-    "resizeColumn": "Ziehen zum Anpassen, Doppelklick setzt zurück",
+    "resizeColumn": "Ziehen zum Anpassen, Doppelklick passt an den Inhalt an",
     "columnsHint": "Spaltenköpfe ziehen zum Verschieben"
   },
   "resourceDetail": {

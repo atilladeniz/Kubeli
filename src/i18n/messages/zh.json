@@ -1116,7 +1116,7 @@
     "deleteSelected": "删除所选",
     "exportSelected": "导出所选",
     "resetColumns": "重置布局",
-    "resizeColumn": "拖动调整宽度，双击重置",
+    "resizeColumn": "拖动调整宽度，双击适应内容",
     "columnsHint": "拖动列标题以重新排序"
   },
   "resourceDetail": {

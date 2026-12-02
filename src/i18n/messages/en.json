@@ -1116,7 +1116,7 @@
     "deleteSelected": "Delete selected",
     "exportSelected": "Export selected",
     "resetColumns": "Reset layout",
-    "resizeColumn": "Drag to resize, double-click to reset",
+    "resizeColumn": "Drag to resize, double-click to fit content",
     "columnsHint": "Drag column headers to reorder"
   },
   "resourceDetail": {
