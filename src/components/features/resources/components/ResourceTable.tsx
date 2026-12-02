@@ -171,7 +171,10 @@ function ResourceTableRowInner<T>({
           className={cn(
             "text-sm",
             column.width,
-            isFixed && !column.noTruncate && "truncate"
+            isFixed && !column.noTruncate && "truncate",
+            // A saved width can still be narrower than the content; clip
+            // instead of spilling into the next column.
+            isFixed && column.noTruncate && "overflow-hidden"
           )}
         >
           {column.render
@@ -263,11 +266,13 @@ export function ResourceTable<T>({
     onColumnWidthsChange?.({ ...widths, [key]: width });
   };
   const tableScope = useId();
-  const setDragCursor = (cursor: string) => {
-    document.body.style.cursor = cursor;
+  // A class, not body.style.cursor: globals.css forces `cursor: default
+  // !important` on every element, which an inline style can't beat.
+  const setDragCursor = (dragging: boolean) => {
+    document.body.classList.toggle("cursor-grabbing", dragging);
   };
   const handleColumnDragEnd = ({ active, over }: DragEndEvent) => {
-    setDragCursor("");
+    setDragCursor(false);
     if (over && active.id !== over.id) {
       onReorderColumn?.(String(active.id), String(over.id));
     }
@@ -392,8 +397,8 @@ export function ResourceTable<T>({
         sensors={sensors}
         collisionDetection={closestCenter}
         modifiers={[restrictToHorizontalAxis]}
-        onDragStart={() => setDragCursor("grabbing")}
-        onDragCancel={() => setDragCursor("")}
+        onDragStart={() => setDragCursor(true)}
+        onDragCancel={() => setDragCursor(false)}
         onDragEnd={handleColumnDragEnd}
       >
       <Table className={cn("w-full", hasFixedWidths && "min-w-max table-fixed")}>

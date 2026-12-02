@@ -343,3 +343,26 @@ describe("ResourceTable keyboard navigation", () => {
     expect(grid(container).getAttribute("aria-activedescendant")).toBeNull();
   });
 });
+
+describe("ResourceTable user column widths", () => {
+  it("clips no-truncate cells instead of letting them spill into the next column", () => {
+    // Regression: a narrowed actions column let its buttons overflow into
+    // the neighbouring cells.
+    const cols: Column<Item>[] = [
+      { key: "name", label: "Name" },
+      { key: "status", label: "Status", noTruncate: true },
+    ];
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        columns={cols}
+        data={makeItems(1)}
+        columnWidths={{ name: 200, status: 60 }}
+      />
+    );
+    const cells = dataRows(container)[0].querySelectorAll("td");
+    expect(cells[0]).toHaveClass("truncate");
+    expect(cells[1]).toHaveClass("overflow-hidden");
+    expect(cells[1]).not.toHaveClass("truncate");
+  });
+});

@@ -59,19 +59,24 @@ export function SortableColumnHead<T>({
       table.style.tableLayout = "fixed";
       table.style.minWidth = "0";
     }
+    // Columns that must never clip (action buttons, badges) can't shrink below
+    // the width the view designed for them.
+    const minWidth = column.noTruncate
+      ? Math.max(MIN_COLUMN_WIDTH, measureClassWidth(column.width))
+      : MIN_COLUMN_WIDTH;
     const startX = e.clientX;
     const startWidth = th.offsetWidth;
     let next = startWidth;
     handle.setPointerCapture(e.pointerId);
     // Keep the resize cursor and highlight while the pointer leaves the handle.
     handle.dataset.resizing = "true";
-    document.body.style.cursor = "col-resize";
+    document.body.classList.add("cursor-col-resize");
     // Resize the DOM directly while dragging; commit once on release so the
     // persisted store isn't written on every pointermove. The table width
     // moves with the column, or fixed layout would spread the difference
     // over the other columns and the edge would drift from the pointer.
     const move = (ev: PointerEvent) => {
-      next = Math.max(MIN_COLUMN_WIDTH, startWidth + ev.clientX - startX);
+      next = Math.max(minWidth, startWidth + ev.clientX - startX);
       th.style.width = `${next}px`;
       if (table) table.style.width = `${startTableWidth + next - startWidth}px`;
     };
@@ -82,7 +87,7 @@ export function SortableColumnHead<T>({
       if (next !== startWidth) onResize?.(key, next);
       else heads.forEach((h, i) => (h.style.width = previous[i]));
       delete handle.dataset.resizing;
-      document.body.style.cursor = "";
+      document.body.classList.remove("cursor-col-resize");
       // React's classes (table-fixed + filler column) take over from here.
       if (table) {
         table.style.tableLayout = "";
@@ -102,7 +107,7 @@ export function SortableColumnHead<T>({
       {...listeners}
       style={{ width }}
       className={cn(
-        "group/head relative text-xs font-medium tracking-wider bg-background cursor-grab select-none",
+        "group/head relative pr-4 text-xs font-medium tracking-wider bg-background cursor-grab select-none",
         column.width,
         isDragging && "cursor-grabbing",
       )}
@@ -129,14 +134,14 @@ export function SortableColumnHead<T>({
         {column.sortable ? (
           <button
             onClick={() => onSort(key)}
-            className="flex items-center gap-1 hover:text-foreground"
+            className="flex min-w-0 items-center gap-1 hover:text-foreground"
           >
-            {column.label}
+            <span className="truncate">{column.label}</span>
             {sortKey === column.key &&
               (sortDirection === "asc" ? (
-                <ChevronUp className="size-3" />
+                <ChevronUp className="size-3 shrink-0" />
               ) : (
-                <ChevronDown className="size-3" />
+                <ChevronDown className="size-3 shrink-0" />
               ))}
           </button>
         ) : (
@@ -152,8 +157,7 @@ export function SortableColumnHead<T>({
           onPointerDown={startResize}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={() => onResize(key, null)}
-          style={{ cursor: "col-resize" }}
-          className="absolute inset-y-0 -right-1.5 z-10 w-3 touch-none transition-colors hover:bg-primary/15 data-[resizing]:bg-primary/15 after:absolute after:inset-y-2 after:left-1/2 after:w-px after:-translate-x-1/2 after:bg-border after:transition-all hover:after:inset-y-0 hover:after:w-0.5 hover:after:bg-primary data-[resizing]:after:inset-y-0 data-[resizing]:after:w-0.5 data-[resizing]:after:bg-primary"
+          className="absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none transition-colors hover:bg-primary/15 data-[resizing]:bg-primary/15 after:absolute after:inset-y-2 after:left-1/2 after:w-px after:-translate-x-1/2 after:bg-border after:transition-all hover:after:inset-y-0 hover:after:w-0.5 hover:after:bg-primary data-[resizing]:after:inset-y-0 data-[resizing]:after:w-0.5 data-[resizing]:after:bg-primary"
         />
       )}
     </TableHead>
@@ -177,4 +181,16 @@ function columnDragCss(
     box-shadow: inset 1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent),
       inset -1px 0 0 color-mix(in oklab, var(--primary) 45%, transparent),
       0 0 18px -4px rgb(0 0 0 / 0.45); }`;
+}
+
+/** Pixel width of a Tailwind width class such as "w-44"; 0 if none. */
+function measureClassWidth(className: string | undefined): number {
+  if (!className) return 0;
+  const probe = document.createElement("div");
+  probe.className = className;
+  probe.style.cssText = "position:absolute;visibility:hidden;";
+  document.body.appendChild(probe);
+  const width = probe.offsetWidth;
+  probe.remove();
+  return width;
 }
