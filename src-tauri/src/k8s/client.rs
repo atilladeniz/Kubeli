@@ -480,7 +480,9 @@ impl KubeClientManager {
         let mut names = Vec::new();
         let mut continue_token: Option<String> = None;
         loop {
-            let mut params = ListParams::default().limit(500).timeout(10);
+            // No server-side timeout: kube 5 ignores it for list requests.
+            // The tokio::time::timeout below is the hard limit.
+            let mut params = ListParams::default().limit(500);
             if let Some(token) = &continue_token {
                 params = params.continue_token(token);
             }
