@@ -72,6 +72,9 @@ export function SortableColumnHead<T>({
     const { table, heads, previous, release } = freezeColumns(th);
     if (!table) return release();
     const before = th.offsetWidth;
+    // Squeezing shrinks the scroll area; the browser would clamp scrollLeft.
+    const scroller = table.parentElement;
+    const scrollLeft = scroller?.scrollLeft ?? 0;
     // Squeeze the column, then read how far its content overflows.
     const others = table.offsetWidth - th.offsetWidth;
     th.style.width = `${MIN_COLUMN_WIDTH}px`;
@@ -89,11 +92,12 @@ export function SortableColumnHead<T>({
     // column and mark the layout as customized for a no-op.
     if (Math.abs(fit - before) <= 1) {
       heads.forEach((h, i) => (h.style.width = previous[i]));
-      return release();
+    } else {
+      th.style.width = `${fit}px`;
+      onResize?.(key, fit);
     }
-    th.style.width = `${fit}px`;
-    onResize?.(key, fit);
     release();
+    if (scroller) scroller.scrollLeft = scrollLeft;
   };
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -241,27 +245,39 @@ export function measureContentWidth(
   table: HTMLTableElement,
   cellIndex: number,
 ): number {
-  // scrollWidth of overflowing inline content leaves out the end padding,
-  // which is what put an ellipsis right after fitted badges.
-  const padEnd = (el: HTMLElement) =>
-    parseFloat(getComputedStyle(el).paddingRight) || 0;
+  const thStyle = getComputedStyle(th);
+  // Header: the label row plus the cell padding. th.scrollWidth would also
+  // count the resize handle, which sticks out past the edge.
+  const labelRow = th.querySelector<HTMLElement>(
+    ":scope > div:not([role='separator'])",
+  );
   const label = th.querySelector<HTMLElement>(".truncate");
   let fit =
-    (label
-      ? th.scrollWidth - label.clientWidth + label.scrollWidth
-      : th.scrollWidth) + padEnd(th);
-  table
-    .querySelectorAll<HTMLTableCellElement>(
+    (parseFloat(thStyle.paddingLeft) || 0) +
+    (parseFloat(thStyle.paddingRight) || 0) +
+    (labelRow?.scrollWidth ?? 0) +
+    (label ? label.scrollWidth - label.clientWidth : 0);
+
+  const cells = Array.from(
+    table.querySelectorAll<HTMLTableCellElement>(
       `tbody tr > td:nth-child(${cellIndex})`,
-    )
-    .forEach((td) => {
-      if (td.colSpan > 1) return; // virtualizer spacer rows
-      let inner = 0;
-      td.querySelectorAll<HTMLElement>("*").forEach((el) => {
-        inner = Math.max(inner, el.scrollWidth - el.clientWidth);
-      });
-      fit = Math.max(fit, td.scrollWidth + inner + padEnd(td));
+    ),
+  ).filter((td) => td.colSpan === 1); // skip virtualizer spacer rows
+  // Cells of one column share their padding: one style read per column.
+  const padEnd = cells[0]
+    ? parseFloat(getComputedStyle(cells[0]).paddingRight) || 0
+    : 0;
+  cells.forEach((td) => {
+    let inner = 0;
+    td.querySelectorAll<HTMLElement>("*").forEach((el) => {
+      inner = Math.max(inner, el.scrollWidth - el.clientWidth);
     });
+    // Overflowing inline content's scrollWidth leaves out the end padding
+    // (that put an ellipsis right after fitted badges); content that fits
+    // already includes it.
+    const overflows = td.scrollWidth > td.clientWidth;
+    fit = Math.max(fit, td.scrollWidth + inner + (overflows ? padEnd : 0));
+  });
   return Math.ceil(fit) + 2;
 }
 
@@ -292,15 +308,22 @@ export function measureBadgeWidth(
   return Math.ceil(min);
 }
 
-/** Pixel width of a Tailwind width class such as "w-44"; 0 if none. */
+const classWidthCache = new Map<string, number>();
+
+/** Pixel width of a Tailwind width class such as "w-44"; 0 if none. Cached:
+ * the probe forces a reflow, and measuring runs once per column. */
 export function measureClassWidth(className: string | undefined): number {
   if (!className) return 0;
+  const cached = classWidthCache.get(className);
+  if (cached !== undefined) return cached;
   const probe = document.createElement("div");
   probe.className = className;
   probe.style.cssText = "position:absolute;visibility:hidden;";
   document.body.appendChild(probe);
   const width = probe.offsetWidth;
   probe.remove();
+  // Don't cache a 0 from a detached/unstyled document (e.g. before CSS loads).
+  if (width > 0) classWidthCache.set(className, width);
   return width;
 }
 
@@ -312,21 +335,25 @@ export function measureClassWidth(className: string | undefined): number {
 function freezeColumns(th: HTMLElement) {
   const table = th.closest("table");
   const heads = Array.from(
-    th.parentElement?.querySelectorAll<HTMLElement>("th[data-column-key]") ??
-      [],
+    th.parentElement?.querySelectorAll<HTMLElement>("th[data-column-key]") ?? [],
   );
   const previous = heads.map((h) => h.style.width);
   const frozen = heads.map((h) => h.offsetWidth);
   heads.forEach((h, i) => (h.style.width = `${frozen[i]}px`));
+  // Restore, not clear: React may own an inline min-width on the table.
+  const saved = table
+    ? {
+        tableLayout: table.style.tableLayout,
+        minWidth: table.style.minWidth,
+        width: table.style.width,
+      }
+    : null;
   if (table) {
     table.style.tableLayout = "fixed";
     table.style.minWidth = "0";
   }
   const release = () => {
-    if (!table) return;
-    table.style.tableLayout = "";
-    table.style.minWidth = "";
-    table.style.width = "";
+    if (table && saved) Object.assign(table.style, saved);
   };
   return { table, heads, previous, release };
 }

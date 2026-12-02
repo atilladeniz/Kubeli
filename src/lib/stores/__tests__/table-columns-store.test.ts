@@ -1,4 +1,4 @@
-import { applyColumnPrefs, EMPTY_PREFS, isColumnLayoutCustomized, MIN_COLUMN_WIDTH, useTableColumnsStore } from "../table-columns-store";
+import { applyColumnPrefs, EMPTY_PREFS, isColumnLayoutCustomized, mergeColumnOrder, MIN_COLUMN_WIDTH, useTableColumnsStore } from "../table-columns-store";
 
 const cols = ["name", "namespace", "status", "age"].map((key) => ({ key }));
 const keys = (c: { key: string }[]) => c.map((x) => x.key);
@@ -73,5 +73,18 @@ describe("isColumnLayoutCustomized", () => {
 
   it("ignores prefs for columns the view doesn't have", () => {
     expect(isColumnLayoutCustomized(cols, prefs({ hidden: ["gone"], widths: { gone: 90 } }))).toBe(false);
+  });
+});
+
+describe("mergeColumnOrder", () => {
+  it("keeps saved keys of absent columns after their saved predecessor", () => {
+    // Regression: a reorder saved only the present columns, so a column of
+    // another CRD version lost its custom position.
+    expect(mergeColumnOrder(["x", "name", "age"], ["age", "name"])).toEqual(["x", "age", "name"]);
+    expect(mergeColumnOrder(["name", "x", "age"], ["age", "name"])).toEqual(["age", "name", "x"]);
+  });
+
+  it("is the current order when nothing is absent", () => {
+    expect(mergeColumnOrder(["a", "b"], ["b", "a"])).toEqual(["b", "a"]);
   });
 });

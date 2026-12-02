@@ -8,6 +8,7 @@ import {
   applyColumnPrefs,
   EMPTY_PREFS,
   isColumnLayoutCustomized,
+  mergeColumnOrder,
   useTableColumnsStore,
 } from "@/lib/stores/table-columns-store";
 import { useTranslations } from "next-intl";
@@ -123,9 +124,12 @@ export function ResourceList<T>({
       const from = keys.indexOf(activeKey);
       const to = keys.indexOf(overKey);
       if (from < 0 || to < 0) return;
-      setColumnOrder(tableId, arrayMove(keys, from, to));
+      setColumnOrder(
+        tableId,
+        mergeColumnOrder(prefs.order, arrayMove(keys, from, to))
+      );
     },
-    [orderedColumns, setColumnOrder, tableId]
+    [orderedColumns, prefs.order, setColumnOrder, tableId]
   );
   const handleColumnWidthsChange = useCallback(
     (widths: Record<string, number>) => setColumnWidths(tableId, widths),

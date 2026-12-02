@@ -76,6 +76,7 @@ const FALLBACK_COLUMN_WIDTH = 150;
 const AUTO_MAX_COLUMN_WIDTH = 360;
 /** A saved width this close to the automatic width counts as automatic. */
 const AUTO_WIDTH_TOLERANCE = 2;
+const MEASURE_DEBOUNCE_MS = 150;
 const OVERSCAN = 10;
 
 interface ResourceTableProps<T> {
@@ -300,8 +301,15 @@ export function ResourceTable<T>({
     },
     []
   );
+  // dnd-kit moves headers by transform only, so nothing in the DOM says a
+  // column drag is running; the measuring effect checks this instead.
+  const columnDragActiveRef = useRef(false);
+  const setColumnDragging = (dragging: boolean) => {
+    columnDragActiveRef.current = dragging;
+    setDragCursor(dragging);
+  };
   const handleColumnDragEnd = ({ active, over }: DragEndEvent) => {
-    setDragCursor(false);
+    setColumnDragging(false);
     if (over && active.id !== over.id) {
       onReorderColumn?.(String(active.id), String(over.id));
     }
@@ -331,36 +339,55 @@ export function ResourceTable<T>({
   // and content in full, never cut off. A saved width overrides it. Only the
   // rendered rows can be measured, so this re-runs when the data or the
   // virtual window changes and only ever grows a column, so typing a search
-  // or scrolling doesn't make columns jump. A new column set starts over.
+  // or scrolling doesn't make columns jump. A new column set (or new labels,
+  // e.g. after a language switch) starts over and is measured before paint;
+  // follow-up measurements are debounced, as a watch can fire in bursts.
   const [autoWidths, setAutoWidths] = useState<Record<string, number>>({});
-  const columnSignature = columns.map((c) => String(c.key)).join("\u0000");
+  const columnSignature = columns
+    .map((c) => `${String(c.key)}=${c.label}`)
+    .join("\u0000");
   const measureEpoch = `${columnSignature}|${hasBulkActions}`;
   const measuredEpochRef = useRef<string | null>(null);
   const firstVirtualIndex = virtualizer.getVirtualItems()[0]?.index ?? 0;
   const virtualWindow = Math.floor(firstVirtualIndex / OVERSCAN);
   useLayoutEffect(() => {
-    const row = headerRowRef.current;
-    const table = row?.closest("table");
-    if (!row || !table) return;
-    // A resize or column drag owns the layout right now (freezeColumns sets
-    // an inline table layout); measuring would snap its column back.
-    if (table.style.tableLayout) return;
-    const measured = measureAutoWidths(row, table, columns, hasBulkActions ? 1 : 0);
-    const fresh = measuredEpochRef.current !== measureEpoch;
-    measuredEpochRef.current = measureEpoch;
-    setAutoWidths((prev) => {
-      if (fresh) return measured;
-      const next = { ...prev };
-      let grew = false;
-      for (const [k, w] of Object.entries(measured)) {
-        if (!(w <= (next[k] ?? 0))) {
-          next[k] = w;
-          grew = true;
+    const measure = () => {
+      const row = headerRowRef.current;
+      const table = row?.closest("table");
+      if (!row || !table) return;
+      // A resize (freezeColumns sets an inline table layout) or a column
+      // drag owns the layout right now; measuring would move columns under
+      // the pointer.
+      if (table.style.tableLayout || columnDragActiveRef.current) return;
+      const measured = measureAutoWidths(
+        row,
+        table,
+        columns,
+        hasBulkActions ? 1 : 0
+      );
+      const fresh = measuredEpochRef.current !== measureEpoch;
+      measuredEpochRef.current = measureEpoch;
+      setAutoWidths((prev) => {
+        if (fresh) return measured;
+        const next = { ...prev };
+        let grew = false;
+        for (const [k, w] of Object.entries(measured)) {
+          if (!(w <= (next[k] ?? 0))) {
+            next[k] = w;
+            grew = true;
+          }
         }
-      }
-      return grew ? next : prev;
-    });
-    // columns is a new array on most renders; its key set is in measureEpoch
+        return grew ? next : prev;
+      });
+    };
+    if (measuredEpochRef.current !== measureEpoch) {
+      measure();
+      return;
+    }
+    const timer = setTimeout(measure, MEASURE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // columns is a new array on most renders; keys and labels are in
+    // measureEpoch
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measureEpoch, data, virtualWindow]);
 
@@ -431,7 +458,28 @@ export function ResourceTable<T>({
   // area right of the last column in a spreadsheet. Columns then sit at
   // exactly their auto or saved width, which is what makes "same as the
   // default" detectable, and narrowing one never stretches the others.
-  const hasFiller = hasFixedWidths;
+  // The last column without a declared or saved width (e.g. an event
+  // message) takes the leftover space, as before automatic widths existed;
+  // the table's min-width keeps it at least at its automatic width. Only
+  // when every column has a width does an empty filler take the rest.
+  const flexKey = [...columns]
+    .reverse()
+    .map((c) => String(c.key))
+    .find(
+      (k) =>
+        !columns.find((c) => String(c.key) === k)?.width &&
+        columnWidths[k] === undefined
+    );
+  const hasFiller = hasFixedWidths && flexKey === undefined;
+  const tableMinWidth =
+    flexKey !== undefined && Object.keys(autoWidths).length > 0
+      ? columns.reduce(
+          (sum, c) =>
+            sum +
+            (columnWidths[String(c.key)] ?? autoWidths[String(c.key)] ?? 0),
+          (hasBulkActions ? 32 : 0) + (contextMenuItems ? 48 : 0)
+        )
+      : undefined;
   const columnCount =
     columns.length +
     (hasBulkActions ? 1 : 0) +
@@ -468,11 +516,14 @@ export function ResourceTable<T>({
         sensors={sensors}
         collisionDetection={closestCenter}
         modifiers={[restrictToHorizontalAxis]}
-        onDragStart={() => setDragCursor(true)}
-        onDragCancel={() => setDragCursor(false)}
+        onDragStart={() => setColumnDragging(true)}
+        onDragCancel={() => setColumnDragging(false)}
         onDragEnd={handleColumnDragEnd}
       >
-      <Table className={cn("w-full", hasFixedWidths && "min-w-max table-fixed")}>
+      <Table
+        className={cn("w-full", hasFixedWidths && "min-w-max table-fixed")}
+        style={tableMinWidth ? { minWidth: tableMinWidth } : undefined}
+      >
         {/* translate-z-0: force the sticky header onto its own GPU layer so
             virtual rows scrolling under it don't leave repaint ghosts in
             WebKit. */}
@@ -504,7 +555,9 @@ export function ResourceTable<T>({
                   key={String(column.key)}
                   column={column}
                   width={
-                    columnWidths[String(column.key)] ??
+                    String(column.key) === flexKey
+                      ? undefined
+                      : columnWidths[String(column.key)] ??
                     autoWidths[String(column.key)] ??
                     // Not measured yet (first frame): keep unsized columns
                     // from collapsing next to the filler.
@@ -586,6 +639,10 @@ function measureAutoWidths<T>(
   );
   const previous = heads.map((h) => h.style.width);
   const { tableLayout, width, minWidth } = table.style;
+  // Squeezing shrinks the scroll area and the browser clamps scrollLeft;
+  // without this a table scrolled sideways jumps back on every update.
+  const scroller = table.parentElement;
+  const scrollLeft = scroller?.scrollLeft ?? 0;
   table.style.tableLayout = "fixed";
   table.style.width = "1px";
   table.style.minWidth = "0";
@@ -607,5 +664,6 @@ function measureAutoWidths<T>(
 
   heads.forEach((h, i) => (h.style.width = previous[i]));
   Object.assign(table.style, { tableLayout, width, minWidth });
+  if (scroller) scroller.scrollLeft = scrollLeft;
   return widths;
 }

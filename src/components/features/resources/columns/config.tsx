@@ -241,14 +241,14 @@ export const eventColumns: Column<EventInfo>[] = [
     key: "event_type",
     label: "TYPE",
     sortable: true,
-    width: "80px",
+    width: "w-[80px]",
     render: (event) => <EventTypeBadge type={event.event_type} />,
   },
   {
     key: "reason",
     label: "REASON",
     sortable: true,
-    width: "140px",
+    width: "w-[140px]",
     render: (event) => (
       <span className="font-medium">{event.reason || "-"}</span>
     ),
@@ -257,7 +257,7 @@ export const eventColumns: Column<EventInfo>[] = [
     key: "involved_object",
     label: "OBJECT",
     sortable: false,
-    width: "200px",
+    width: "w-[200px]",
     render: (event) => (
       <div className="flex flex-col">
         <span className="text-muted-foreground">{event.involved_object.kind}</span>
@@ -277,7 +277,7 @@ export const eventColumns: Column<EventInfo>[] = [
     key: "namespace",
     label: "NAMESPACE",
     sortable: true,
-    width: "140px",
+    width: "w-[140px]",
     render: (event) => (
       <div className="flex items-center gap-2">
         <NamespaceColorDot namespace={event.namespace} />
@@ -289,7 +289,7 @@ export const eventColumns: Column<EventInfo>[] = [
     key: "count",
     label: "COUNT",
     sortable: true,
-    width: "70px",
+    width: "w-[70px]",
     render: (event) => (
       <Badge variant="outline" className="font-mono">
         {event.count}
@@ -300,7 +300,7 @@ export const eventColumns: Column<EventInfo>[] = [
     key: "last_timestamp",
     label: "LAST SEEN",
     sortable: true,
-    width: "100px",
+    width: "w-[100px]",
     render: (event) => (event.last_timestamp ? formatAge(event.last_timestamp) : "-"),
   },
 ];
@@ -317,7 +317,7 @@ export const leaseColumns: Column<LeaseInfo>[] = [
     key: "namespace",
     label: "NAMESPACE",
     sortable: true,
-    width: "140px",
+    width: "w-[140px]",
     render: (lease) => (
       <div className="flex items-center gap-2">
         <NamespaceColorDot namespace={lease.namespace} />
@@ -339,7 +339,7 @@ export const leaseColumns: Column<LeaseInfo>[] = [
     key: "lease_duration_seconds",
     label: "DURATION",
     sortable: true,
-    width: "100px",
+    width: "w-[100px]",
     render: (lease) => (
       lease.lease_duration_seconds ? `${lease.lease_duration_seconds}s` : "-"
     ),
@@ -348,7 +348,7 @@ export const leaseColumns: Column<LeaseInfo>[] = [
     key: "lease_transitions",
     label: "TRANSITIONS",
     sortable: true,
-    width: "110px",
+    width: "w-[110px]",
     render: (lease) => (
       <Badge variant="outline" className="font-mono">
         {lease.lease_transitions ?? 0}
@@ -359,14 +359,14 @@ export const leaseColumns: Column<LeaseInfo>[] = [
     key: "renew_time",
     label: "LAST RENEWED",
     sortable: true,
-    width: "120px",
+    width: "w-[120px]",
     render: (lease) => (lease.renew_time ? formatAge(lease.renew_time) : "-"),
   },
   {
     key: "created_at",
     label: "AGE",
     sortable: true,
-    width: "80px",
+    width: "w-[80px]",
     render: (lease) => (lease.created_at ? formatAge(lease.created_at) : "-"),
   },
 ];

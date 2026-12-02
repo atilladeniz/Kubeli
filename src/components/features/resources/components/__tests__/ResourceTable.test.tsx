@@ -138,10 +138,16 @@ describe("ResourceTable virtualization", () => {
     // Regression: content-sized defaults cut off headers like "AGE" with
     // its sort chevron; columns now start out like an auto-fit.
     const { container } = render(<ResourceTable {...baseProps} data={makeItems(3)} />);
-    expect(container.querySelector("table")?.className).toContain("table-fixed");
-    container.querySelectorAll<HTMLElement>("th[data-column-key]").forEach((th) => {
-      expect(parseInt(th.style.width, 10)).toBeGreaterThan(0);
-    });
+    const table = container.querySelector("table")!;
+    expect(table.className).toContain("table-fixed");
+    const th = (key: string) =>
+      container.querySelector<HTMLElement>(`th[data-column-key="${key}"]`)!;
+    expect(parseInt(th("name").style.width, 10)).toBeGreaterThan(0);
+    // The last column without a declared width takes the leftover space
+    // (like the event message did before); the table's min-width keeps it
+    // at least at its automatic width.
+    expect(th("status").style.width).toBe("");
+    expect(parseInt(table.style.minWidth, 10)).toBeGreaterThan(0);
   });
 });
 
@@ -457,9 +463,14 @@ describe("ResourceTable saved and automatic widths", () => {
   it("keeps unsaved columns on their automatic width next to saved ones", () => {
     // Regression: a column without a saved width (shown again, new in an
     // update) shared the leftover space with the filler column.
+    const threeColumns: Column<Item>[] = [
+      ...columns,
+      { key: "extra", label: "Extra" },
+    ];
     const { container } = render(
       <ResourceTable
         {...baseProps}
+        columns={threeColumns}
         data={makeItems(1)}
         columnWidths={{ name: 200 }}
       />,
@@ -468,6 +479,8 @@ describe("ResourceTable saved and automatic widths", () => {
       container.querySelector<HTMLElement>(`th[data-column-key="${key}"]`)!;
     expect(th("name").style.width).toBe("200px");
     expect(th("status").style.width).toBe("48px");
+    // "extra" is the flexible column that takes the leftover
+    expect(th("extra").style.width).toBe("");
   });
 });
 
@@ -511,12 +524,31 @@ describe("column measuring", () => {
   it("counts the cell's end padding when fitting content", () => {
     // Regression: scrollWidth leaves out the end padding, so fitted badge
     // columns came out a few px short and showed an ellipsis.
+    // The cell overflows (100 > 90); its children don't.
+    jest
+      .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === "TD" ? 100 : 0;
+      });
+    jest
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === "TD" ? 90 : 0;
+      });
+    const table = buildTable();
+    const th = table.querySelector("th")!;
+    // 100 content + 8 td end padding + 2 slack
+    expect(measureContentWidth(th, table, 1)).toBe(110);
+    table.remove();
+  });
+
+  it("adds no end padding when the content fits", () => {
+    // Fitting content's scrollWidth already includes the padding.
     jest.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100);
     jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
     const table = buildTable();
     const th = table.querySelector("th")!;
-    // 100 content + 8 td padding + 2 slack
-    expect(measureContentWidth(th, table, 1)).toBe(110);
+    expect(measureContentWidth(th, table, 1)).toBe(102);
     table.remove();
   });
 

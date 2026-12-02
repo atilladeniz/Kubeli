@@ -42,6 +42,25 @@ export function applyColumnPrefs<C extends { key: unknown }>(
   return (visible.length > 0 ? visible : ordered).map((k) => byKey.get(k)!);
 }
 
+/**
+ * New saved order after a reorder: `current` is the order of the columns the
+ * view has right now. Saved keys of columns it doesn't have (e.g. a CRD
+ * printer column of another version) keep their place after their saved
+ * predecessor instead of being dropped.
+ */
+export function mergeColumnOrder(saved: string[], current: string[]): string[] {
+  const merged = [...current];
+  saved.forEach((key, i) => {
+    if (merged.includes(key)) return;
+    const prev = saved
+      .slice(0, i)
+      .reverse()
+      .find((k) => merged.includes(k));
+    merged.splice(prev === undefined ? 0 : merged.indexOf(prev) + 1, 0, key);
+  });
+  return merged;
+}
+
 /** True when the saved prefs change anything about the view's defaults. */
 export function isColumnLayoutCustomized<C extends { key: unknown }>(
   columns: C[],
