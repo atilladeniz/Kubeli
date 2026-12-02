@@ -15,7 +15,8 @@ interface TableColumnsState {
   tables: Record<string, ColumnPrefs>;
   setOrder: (tableId: string, order: string[]) => void;
   setHidden: (tableId: string, key: string, hidden: boolean) => void;
-  setWidth: (tableId: string, key: string, width: number | null) => void;
+  /** Replace the table's widths; a resize freezes every column, not just one. */
+  setWidths: (tableId: string, widths: Record<string, number>) => void;
   reset: (tableId: string) => void;
 }
 
@@ -63,14 +64,16 @@ export const useTableColumnsStore = create<TableColumnsState>()(
               : p.hidden.filter((k) => k !== key),
           }))
         ),
-      setWidth: (tableId, key, width) =>
+      setWidths: (tableId, widths) =>
         set((s) =>
-          update(s, tableId, (p) => {
-            const widths = { ...p.widths };
-            if (width === null) delete widths[key];
-            else widths[key] = Math.max(MIN_COLUMN_WIDTH, Math.round(width));
-            return { widths };
-          })
+          update(s, tableId, () => ({
+            widths: Object.fromEntries(
+              Object.entries(widths).map(([k, w]) => [
+                k,
+                Math.max(MIN_COLUMN_WIDTH, Math.round(w)),
+              ])
+            ),
+          }))
         ),
       reset: (tableId) =>
         set((s) => {

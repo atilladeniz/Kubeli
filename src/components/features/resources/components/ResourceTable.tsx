@@ -73,7 +73,7 @@ interface ResourceTableProps<T> {
   /** User-chosen pixel widths per column key; override `column.width`. */
   columnWidths?: Record<string, number>;
   onReorderColumn?: (activeKey: string, overKey: string) => void;
-  onResizeColumn?: (key: string, width: number | null) => void;
+  onColumnWidthsChange?: (widths: Record<string, number>) => void;
   hasBulkActions: boolean;
   selectedKeys: Set<string>;
   allSelected: boolean;
@@ -95,6 +95,7 @@ interface ResourceTableRowProps<T> {
   rowClassName?: string;
   hasBulkActions: boolean;
   isFixed: boolean;
+  hasFiller: boolean;
   onRowClick?: (item: T) => void;
   onFocusRow?: (index: number) => void;
   contextMenuItems?: (item: T) => ContextMenuItemDef[];
@@ -113,6 +114,7 @@ function ResourceTableRowInner<T>({
   rowClassName,
   hasBulkActions,
   isFixed,
+  hasFiller,
   onRowClick,
   onFocusRow,
   contextMenuItems,
@@ -179,6 +181,7 @@ function ResourceTableRowInner<T>({
               )}
         </TableCell>
       ))}
+      {hasFiller && <TableCell aria-hidden="true" />}
       {contextMenuItems && (
         <TableCell
           className="w-12 text-right"
@@ -225,7 +228,7 @@ export function ResourceTable<T>({
   onSort,
   columnWidths = {},
   onReorderColumn,
-  onResizeColumn,
+  onColumnWidthsChange,
   hasBulkActions,
   selectedKeys,
   allSelected,
@@ -243,6 +246,22 @@ export function ResourceTable<T>({
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
   );
+  const headerRowRef = useRef<HTMLTableRowElement>(null);
+  // Store every column's current width, not just the dragged one: once the
+  // table is fixed layout, unsized columns would otherwise get equal shares.
+  const handleResizeColumn = (key: string, width: number | null) => {
+    if (width === null) {
+      const rest = { ...columnWidths };
+      delete rest[key];
+      onColumnWidthsChange?.(rest);
+      return;
+    }
+    const widths: Record<string, number> = {};
+    headerRowRef.current
+      ?.querySelectorAll<HTMLElement>("th[data-column-key]")
+      .forEach((th) => (widths[th.dataset.columnKey!] = th.offsetWidth));
+    onColumnWidthsChange?.({ ...widths, [key]: width });
+  };
   const handleColumnDragEnd = ({ active, over }: DragEndEvent) => {
     if (over && active.id !== over.id) {
       onReorderColumn?.(String(active.id), String(over.id));
@@ -325,8 +344,14 @@ export function ResourceTable<T>({
     virtualRows.length > 0
       ? virtualizer.getTotalSize() - virtualRows[virtualRows.length - 1].end
       : 0;
+  // With user widths, an unsized filler column takes the leftover space, so
+  // narrowing one column doesn't stretch all the others.
+  const hasFiller = Object.keys(columnWidths).length > 0;
   const columnCount =
-    columns.length + (hasBulkActions ? 1 : 0) + (contextMenuItems ? 1 : 0);
+    columns.length +
+    (hasBulkActions ? 1 : 0) +
+    (contextMenuItems ? 1 : 0) +
+    (hasFiller ? 1 : 0);
   // Fixed layout (stable columns, no scroll jitter) only when widths are
   // declared; otherwise fall back to content-sized auto layout.
   // A user-resized column needs fixed layout too, or the width is only a hint.
@@ -368,7 +393,7 @@ export function ResourceTable<T>({
             virtual rows scrolling under it don't leave repaint ghosts in
             WebKit. */}
         <TableHeader className="sticky top-0 z-20 bg-background [transform:translateZ(0)]">
-          <TableRow>
+          <TableRow ref={headerRowRef}>
             {hasBulkActions && (
               <TableHead className="w-8 bg-background pl-3.5">
                 <Checkbox
@@ -396,11 +421,12 @@ export function ResourceTable<T>({
                   sortKey={sortKey}
                   sortDirection={sortDirection}
                   onSort={onSort}
-                  onResize={onResizeColumn}
+                  onResize={onColumnWidthsChange ? handleResizeColumn : undefined}
                   resizeLabel={t("resourceList.resizeColumn")}
                 />
               ))}
             </SortableContext>
+            {hasFiller && <TableHead aria-hidden="true" className="bg-background" />}
             {contextMenuItems && <TableHead className="w-12 bg-background" />}
           </TableRow>
         </TableHeader>
@@ -430,6 +456,7 @@ export function ResourceTable<T>({
                 rowClassName={getRowClassName?.(item)}
                 hasBulkActions={hasBulkActions}
                 isFixed={hasFixedWidths}
+                hasFiller={hasFiller}
                 onRowClick={onRowClick}
                 onFocusRow={moveFocus}
                 contextMenuItems={contextMenuItems}

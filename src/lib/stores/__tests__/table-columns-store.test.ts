@@ -48,11 +48,11 @@ describe("useTableColumnsStore", () => {
     expect(tables.nodes.hidden).toEqual(["age"]);
   });
 
-  it("clamps widths and clears them with null", () => {
+  it("clamps and rounds widths and replaces the whole map", () => {
     const s = useTableColumnsStore.getState();
-    s.setWidth("pods", "name", 10);
-    expect(useTableColumnsStore.getState().tables.pods.widths.name).toBe(MIN_COLUMN_WIDTH);
-    s.setWidth("pods", "name", null);
-    expect(useTableColumnsStore.getState().tables.pods.widths).toEqual({});
+    s.setWidths("pods", { name: 10, age: 120.6 });
+    expect(useTableColumnsStore.getState().tables.pods.widths).toEqual({ name: MIN_COLUMN_WIDTH, age: 121 });
+    s.setWidths("pods", { age: 80 });
+    expect(useTableColumnsStore.getState().tables.pods.widths).toEqual({ age: 80 });
   });
 });

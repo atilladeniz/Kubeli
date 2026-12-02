@@ -87,7 +87,7 @@ export function ResourceList<T>({
   const prefs = savedPrefs ?? EMPTY_PREFS;
   const setColumnOrder = useTableColumnsStore((s) => s.setOrder);
   const setColumnHidden = useTableColumnsStore((s) => s.setHidden);
-  const setColumnWidth = useTableColumnsStore((s) => s.setWidth);
+  const setColumnWidths = useTableColumnsStore((s) => s.setWidths);
   const resetColumns = useTableColumnsStore((s) => s.reset);
   // Full order (hidden included) feeds the menu and reordering; search and
   // sort keep using `columns`, so hiding a column never breaks them.
@@ -118,9 +118,9 @@ export function ResourceList<T>({
     },
     [orderedColumns, setColumnOrder, tableId]
   );
-  const handleResizeColumn = useCallback(
-    (key: string, width: number | null) => setColumnWidth(tableId, key, width),
-    [setColumnWidth, tableId]
+  const handleColumnWidthsChange = useCallback(
+    (widths: Record<string, number>) => setColumnWidths(tableId, widths),
+    [setColumnWidths, tableId]
   );
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [internalSortKey, setInternalSortKey] = useState<string | null>(null);
@@ -304,7 +304,7 @@ export function ResourceList<T>({
             columns={visibleColumns}
             columnWidths={prefs.widths}
             onReorderColumn={handleReorderColumn}
-            onResizeColumn={handleResizeColumn}
+            onColumnWidthsChange={handleColumnWidthsChange}
             getRowKey={getRowKey}
             getRowClassName={getRowClassName}
             getRowNamespace={getRowNamespace}
