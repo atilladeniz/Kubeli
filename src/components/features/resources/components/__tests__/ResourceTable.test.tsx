@@ -1,6 +1,10 @@
 import { fireEvent, render } from "@testing-library/react";
 import { ResourceTable } from "../ResourceTable";
-import { columnDragCss } from "../SortableColumnHead";
+import {
+  columnDragCss,
+  measureBadgeWidth,
+  measureContentWidth,
+} from "../SortableColumnHead";
 import type { Column, ContextMenuItemDef } from "../../types";
 
 jest.mock("next-intl", () => ({
@@ -441,5 +445,39 @@ describe("ResourceTable automatic widths", () => {
     const { container } = render(<ResourceTable {...baseProps} data={makeItems(1)} />);
     const name = container.querySelector<HTMLElement>('th[data-column-key="name"]')!;
     expect(name.style.width).toBe("360px");
+  });
+});
+
+describe("column measuring", () => {
+  const buildTable = () => {
+    const table = document.createElement("table");
+    table.innerHTML =
+      '<thead><tr><th></th></tr></thead>' +
+      '<tbody><tr><td style="padding-right:8px"><span data-slot="badge">Warning</span></td></tr></tbody>';
+    document.body.appendChild(table);
+    return table;
+  };
+
+  it("counts the cell's end padding when fitting content", () => {
+    // Regression: scrollWidth leaves out the end padding, so fitted badge
+    // columns came out a few px short and showed an ellipsis.
+    jest.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100);
+    jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    const table = buildTable();
+    const th = table.querySelector("th")!;
+    // 100 content + 8 td padding + 2 slack
+    expect(measureContentWidth(th, table, 1)).toBe(110);
+    table.remove();
+  });
+
+  it("keeps a column at least as wide as its widest badge", () => {
+    // Regression: narrowing a column cut badges in half.
+    const table = buildTable();
+    const td = table.querySelector("td")!;
+    const badge = table.querySelector<HTMLElement>("[data-slot='badge']")!;
+    td.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
+    badge.getBoundingClientRect = () => ({ right: 190 }) as DOMRect;
+    expect(measureBadgeWidth(table, 1)).toBe(98);
+    table.remove();
   });
 });

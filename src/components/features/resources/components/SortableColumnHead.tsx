@@ -54,12 +54,15 @@ export function SortableColumnHead<T>({
     root?.style.setProperty("--column-drag-x", `${dragX}px`);
   }, [dragX]);
 
-  // Columns that must never clip (action buttons, badges) can't shrink below
-  // the width the view designed for them.
-  const minColumnWidth = () =>
-    column.noTruncate
-      ? Math.max(MIN_COLUMN_WIDTH, measureClassWidth(column.width))
-      : MIN_COLUMN_WIDTH;
+  // Columns that must never clip (action buttons) can't shrink below the
+  // width the view designed for them, and no column below its widest badge:
+  // a half-cut pill reads as a rendering bug, not as truncated text.
+  const minColumnWidth = (table: HTMLTableElement | null) =>
+    Math.max(
+      MIN_COLUMN_WIDTH,
+      column.noTruncate ? measureClassWidth(column.width) : 0,
+      table ? measureBadgeWidth(table, cellIndex) : 0,
+    );
 
   // Double-click: fit the column to its widest content, like Excel. Only the
   // rendered rows count; the virtualizer doesn't mount the rest.
@@ -73,7 +76,7 @@ export function SortableColumnHead<T>({
     th.style.width = `${MIN_COLUMN_WIDTH}px`;
     table.style.width = `${others + MIN_COLUMN_WIDTH}px`;
     const fit = Math.max(
-      minColumnWidth(),
+      minColumnWidth(table),
       measureContentWidth(th, table, cellIndex),
     );
     th.style.width = `${fit}px`;
@@ -89,7 +92,7 @@ export function SortableColumnHead<T>({
     const th = handle.parentElement as HTMLElement;
     const { table, heads, previous, release } = freezeColumns(th);
     const startTableWidth = table?.offsetWidth ?? 0;
-    const minWidth = minColumnWidth();
+    const minWidth = minColumnWidth(table);
     const startX = e.clientX;
     const startWidth = th.offsetWidth;
     let next = startWidth;
@@ -224,10 +227,15 @@ export function measureContentWidth(
   table: HTMLTableElement,
   cellIndex: number,
 ): number {
+  // scrollWidth of overflowing inline content leaves out the end padding,
+  // which is what put an ellipsis right after fitted badges.
+  const padEnd = (el: HTMLElement) =>
+    parseFloat(getComputedStyle(el).paddingRight) || 0;
   const label = th.querySelector<HTMLElement>(".truncate");
-  let fit = label
-    ? th.scrollWidth - label.clientWidth + label.scrollWidth
-    : th.scrollWidth;
+  let fit =
+    (label
+      ? th.scrollWidth - label.clientWidth + label.scrollWidth
+      : th.scrollWidth) + padEnd(th);
   table
     .querySelectorAll<HTMLTableCellElement>(
       `tbody tr > td:nth-child(${cellIndex})`,
@@ -238,9 +246,31 @@ export function measureContentWidth(
       td.querySelectorAll<HTMLElement>("*").forEach((el) => {
         inner = Math.max(inner, el.scrollWidth - el.clientWidth);
       });
-      fit = Math.max(fit, td.scrollWidth + inner);
+      fit = Math.max(fit, td.scrollWidth + inner + padEnd(td));
     });
   return Math.ceil(fit) + 2;
+}
+
+/** Width a column needs so none of its rendered badges/pills is cut off. */
+export function measureBadgeWidth(
+  table: HTMLTableElement,
+  cellIndex: number,
+): number {
+  let min = 0;
+  table
+    .querySelectorAll<HTMLTableCellElement>(
+      `tbody tr:not([aria-hidden]) > td:nth-child(${cellIndex})`,
+    )
+    .forEach((td) => {
+      const left = td.getBoundingClientRect().left;
+      const pad = parseFloat(getComputedStyle(td).paddingRight) || 0;
+      td.querySelectorAll<HTMLElement>(
+        '[data-slot="badge"], .rounded-full',
+      ).forEach((el) => {
+        min = Math.max(min, el.getBoundingClientRect().right - left + pad);
+      });
+    });
+  return Math.ceil(min);
 }
 
 /** Pixel width of a Tailwind width class such as "w-44"; 0 if none. */
