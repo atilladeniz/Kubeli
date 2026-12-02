@@ -137,7 +137,17 @@ export function ResourceList<T>({
     useState<SortDirection>("asc");
 
   const isControlled = onSortChange !== undefined;
-  const sortKey = isControlled ? controlledSortKey ?? null : internalSortKey;
+  const requestedSortKey = isControlled
+    ? controlledSortKey ?? null
+    : internalSortKey;
+  // Views restore their default sort on mount (e.g. created_at). If the user
+  // hid that column, sorting by it would order rows with no visible chevron.
+  const sortKey =
+    requestedSortKey &&
+    prefs.hidden.includes(requestedSortKey) &&
+    columns.some((c) => String(c.key) === requestedSortKey)
+      ? null
+      : requestedSortKey;
   const sortDirection = isControlled
     ? controlledSortDirection ?? "asc"
     : internalSortDirection;
@@ -237,14 +247,8 @@ export function ResourceList<T>({
     }
   };
 
-  const handleToggleColumn = (key: string, hidden: boolean) => {
+  const handleToggleColumn = (key: string, hidden: boolean) =>
     setColumnHidden(tableId, key, hidden);
-    // A hidden sort column would keep ordering rows with no visible chevron.
-    if (hidden && sortKey === key) {
-      if (isControlled) onSortChange?.(null, "asc");
-      else setInternalSortKey(null);
-    }
-  };
 
   const hasBulkActions = bulkActions && bulkActions.length > 0;
   const allSelected =

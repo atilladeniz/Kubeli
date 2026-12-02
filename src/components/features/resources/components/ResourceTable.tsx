@@ -280,24 +280,6 @@ export function ResourceTable<T>({
   };
   const tableScope = useId();
 
-  // Without saved widths, size every column like a double-click on its edge
-  // would: header and content in full, never cut off. Measured on mount, on
-  // reset, and when the row count or column set changes; leftover space is
-  // spread over the columns by the fixed table layout.
-  const [autoWidths, setAutoWidths] = useState<Record<string, number>>({});
-  const hasUserWidths = Object.keys(columnWidths).length > 0;
-  const columnSignature = columns.map((c) => String(c.key)).join("\u0000");
-  useLayoutEffect(() => {
-    const row = headerRowRef.current;
-    const table = row?.closest("table");
-    if (hasUserWidths || !row || !table) return;
-    setAutoWidths(
-      measureAutoWidths(row, table, columns, hasBulkActions ? 1 : 0)
-    );
-    // columns is a new array on most renders; its key set is what matters
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasUserWidths, columnSignature, data.length, hasBulkActions]);
-
   // A class, not body.style.cursor: globals.css forces `cursor: default
   // !important` on every element, which an inline style can't beat.
   const setDragCursor = (dragging: boolean) => {
@@ -336,6 +318,46 @@ export function ResourceTable<T>({
     // estimate until a real height is available.
     measureElement: (el) => el.getBoundingClientRect().height || ROW_HEIGHT,
   });
+
+  // Without saved widths, size every column like a double-click on its edge
+  // would: header and content in full, never cut off. Leftover space is
+  // spread over the columns by the fixed table layout. Only the rendered rows
+  // can be measured, so this re-runs when the data or the virtual window
+  // changes and only ever grows a column, so typing a search or scrolling
+  // doesn't make columns jump. A reset or a new column set starts over.
+  const [autoWidths, setAutoWidths] = useState<Record<string, number>>({});
+  const hasUserWidths = Object.keys(columnWidths).length > 0;
+  const columnSignature = columns.map((c) => String(c.key)).join("\u0000");
+  const measureEpoch = `${hasUserWidths}|${columnSignature}|${hasBulkActions}`;
+  const measuredEpochRef = useRef<string | null>(null);
+  const firstVirtualIndex = virtualizer.getVirtualItems()[0]?.index ?? 0;
+  const virtualWindow = Math.floor(firstVirtualIndex / OVERSCAN);
+  useLayoutEffect(() => {
+    const row = headerRowRef.current;
+    const table = row?.closest("table");
+    if (hasUserWidths || !row || !table) return;
+    // A resize or column drag owns the layout right now (freezeColumns sets
+    // an inline table layout); measuring would snap its column back.
+    if (table.style.tableLayout) return;
+    const measured = measureAutoWidths(row, table, columns, hasBulkActions ? 1 : 0);
+    const fresh = measuredEpochRef.current !== measureEpoch;
+    measuredEpochRef.current = measureEpoch;
+    setAutoWidths((prev) => {
+      if (fresh) return measured;
+      const next = { ...prev };
+      let grew = false;
+      for (const [k, w] of Object.entries(measured)) {
+        if (!(w <= (next[k] ?? 0))) {
+          next[k] = w;
+          grew = true;
+        }
+      }
+      return grew ? next : prev;
+    });
+    // columns is a new array on most renders; its key set is in measureEpoch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measureEpoch, data, virtualWindow]);
+
 
   // Follow the focused resource through watch updates that reorder or remove
   // rows, so the focus stays on what the user was looking at.
@@ -432,8 +454,9 @@ export function ResourceTable<T>({
     >
       {/* table-fixed only when columns declare widths: widths then come from the
           headers, not per-row content, so variable action buttons can't jitter
-          the layout sideways while scrolling. Tables without declared widths
-          keep the content-sized auto layout. */}
+          the layout sideways while scrolling. Without declared or saved widths
+          the columns get measured content widths (autoWidths), so in practice
+          every table is fixed layout. */}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

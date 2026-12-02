@@ -120,7 +120,9 @@ export function SortableColumnHead<T>({
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
-      if (next !== startWidth) onResize?.(key, next);
+      // A few px of jitter on a click isn't a resize; saving it would freeze
+      // every width and mark the layout as customized.
+      if (Math.abs(next - startWidth) >= 3) onResize?.(key, next);
       else heads.forEach((h, i) => (h.style.width = previous[i]));
       delete handle.dataset.resizing;
       document.body.classList.remove("cursor-col-resize");
@@ -274,6 +276,11 @@ export function measureBadgeWidth(
       td.querySelectorAll<HTMLElement>(
         '[data-slot="badge"], .rounded-full',
       ).forEach((el) => {
+        // Only text pills: usage-bar tracks are rounded-full too, but span
+        // the whole cell and would pin the column at its current width.
+        if (!el.textContent?.trim()) return;
+        const display = getComputedStyle(el).display;
+        if (display && !display.startsWith("inline")) return;
         min = Math.max(min, el.getBoundingClientRect().right - left + pad);
       });
     });

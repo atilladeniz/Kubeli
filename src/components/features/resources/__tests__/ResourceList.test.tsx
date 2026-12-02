@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { ResourceList } from "../ResourceList";
 import type { Column } from "../types";
 import { useTableColumnsStore } from "@/lib/stores/table-columns-store";
@@ -20,12 +20,8 @@ jest.mock("@/lib/stores/tabs-store", () => ({
     }),
 }));
 
-let mockHeaderProps: Record<string, unknown> = {};
 jest.mock("../components/ResourceListHeader", () => ({
-  ResourceListHeader: (props: Record<string, unknown>) => {
-    mockHeaderProps = props;
-    return null;
-  },
+  ResourceListHeader: () => null,
 }));
 
 jest.mock("../components/ResourceTable", () => {
@@ -234,9 +230,7 @@ describe("ResourceList column layout", () => {
 describe("ResourceList hiding the sort column", () => {
   afterEach(() => useTableColumnsStore.setState({ tables: {} }));
 
-  it("clears a controlled sort when its column is hidden", () => {
-    // Regression: rows stayed sorted by a column with no visible header.
-    const onSortChange = jest.fn();
+  const renderSorted = () =>
     render(
       <ResourceList
         title="Pods"
@@ -246,15 +240,25 @@ describe("ResourceList hiding the sort column", () => {
         error={null}
         onRefresh={jest.fn()}
         getRowKey={(item) => item.uid}
-        sortKey="labels"
+        sortKey="name"
         sortDirection="desc"
-        onSortChange={onSortChange}
+        onSortChange={jest.fn()}
       />
     );
-    const toggle = mockHeaderProps.onToggleColumn as (k: string, h: boolean) => void;
-    act(() => toggle("name", true));
-    expect(onSortChange).not.toHaveBeenCalled();
-    act(() => toggle("labels", true));
-    expect(onSortChange).toHaveBeenCalledWith(null, "asc");
+  const rowOrder = () => screen.getAllByTestId("row").map((r) => r.textContent);
+
+  it("sorts by the column while it is visible", () => {
+    renderSorted();
+    expect(rowOrder()).toEqual(["uid-b", "uid-a"]);
+  });
+
+  it("ignores a sort on a hidden column, even one the view restores on mount", () => {
+    // Regression: views reset their default sort on remount, so rows were
+    // ordered by a hidden column with no chevron anywhere.
+    useTableColumnsStore.setState({
+      tables: { pods: { order: [], hidden: ["name"], widths: {} } },
+    });
+    renderSorted();
+    expect(rowOrder()).toEqual(["uid-a", "uid-b"]);
   });
 });

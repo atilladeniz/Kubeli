@@ -368,6 +368,28 @@ describe("ResourceTable user column widths", () => {
 });
 
 describe("ResourceTable column resize", () => {
+  it("ignores a click with a few px of jitter on the handle", () => {
+    // Regression: 1px of movement saved every width and marked the layout
+    // as customized.
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]'
+    )!;
+    const fire = (type: string, clientX: number) =>
+      handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+    fire("pointerdown", 0);
+    fire("pointermove", 1);
+    fire("pointerup", 1);
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
+  });
+
   // jsdom has no pointer capture.
   beforeAll(() => {
     HTMLElement.prototype.setPointerCapture = jest.fn();
@@ -478,6 +500,19 @@ describe("column measuring", () => {
     td.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
     badge.getBoundingClientRect = () => ({ right: 190 }) as DOMRect;
     expect(measureBadgeWidth(table, 1)).toBe(98);
+    table.remove();
+  });
+
+  it("does not treat a usage-bar track as a badge", () => {
+    // Regression: the rounded-full bar in CPU/Memory cells spans the whole
+    // cell, so those columns could never be narrowed.
+    const table = buildTable();
+    const td = table.querySelector("td")!;
+    td.innerHTML = '<div class="h-1 rounded-full"></div>';
+    td.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
+    (td.firstElementChild as HTMLElement).getBoundingClientRect = () =>
+      ({ right: 260 }) as DOMRect;
+    expect(measureBadgeWidth(table, 1)).toBe(0);
     table.remove();
   });
 });
