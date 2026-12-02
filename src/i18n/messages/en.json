@@ -1114,7 +1114,10 @@
     "deselectAll": "Deselect all",
     "bulkActions": "Bulk Actions",
     "deleteSelected": "Delete selected",
-    "exportSelected": "Export selected"
+    "exportSelected": "Export selected",
+    "resetColumns": "Reset layout",
+    "resizeColumn": "Drag to resize, double-click to reset",
+    "columnsHint": "Drag column headers to reorder"
   },
   "resourceDetail": {
     "overview": "Overview",

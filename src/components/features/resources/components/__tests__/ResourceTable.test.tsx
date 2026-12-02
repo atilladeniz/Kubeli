@@ -2,6 +2,10 @@ import { fireEvent, render } from "@testing-library/react";
 import { ResourceTable } from "../ResourceTable";
 import type { Column, ContextMenuItemDef } from "../../types";
 
+jest.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
+
 interface Item {
   name: string;
   status: string;

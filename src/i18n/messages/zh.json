@@ -1114,7 +1114,10 @@
     "deselectAll": "取消全选",
     "bulkActions": "批量操作",
     "deleteSelected": "删除所选",
-    "exportSelected": "导出所选"
+    "exportSelected": "导出所选",
+    "resetColumns": "重置布局",
+    "resizeColumn": "拖动调整宽度，双击重置",
+    "columnsHint": "拖动列标题以重新排序"
   },
   "resourceDetail": {
     "overview": "概览",

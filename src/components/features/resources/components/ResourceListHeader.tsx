@@ -1,10 +1,19 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { RefreshCw, Search, Radio, X } from "lucide-react";
+import { RefreshCw, Search, Radio, X, Columns3 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
 import { useUIStore } from "@/lib/stores/ui-store";
@@ -24,6 +33,10 @@ interface ResourceListHeaderProps<T> {
   onStartWatch?: () => void;
   onStopWatch?: () => void;
   onRefresh: () => void;
+  /** All columns in the user's order, hidden ones included. */
+  columnOptions?: { key: string; label: string; hidden: boolean }[];
+  onToggleColumn?: (key: string, hidden: boolean) => void;
+  onResetColumns?: () => void;
 }
 
 export function ResourceListHeader<T>({
@@ -40,6 +53,9 @@ export function ResourceListHeader<T>({
   onStartWatch,
   onStopWatch,
   onRefresh,
+  columnOptions,
+  onToggleColumn,
+  onResetColumns,
 }: ResourceListHeaderProps<T>) {
   const t = useTranslations();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -159,7 +175,6 @@ export function ResourceListHeader<T>({
           {onStartWatch && onStopWatch && (
             <Button
               variant={isWatching ? "default" : "outline"}
-              size="sm"
               onClick={isWatching ? onStopWatch : onStartWatch}
               className={cn(isWatching && "bg-green-600 hover:bg-green-700")}
               title={isWatching ? t("watch.watching") : t("watch.watch")}
@@ -173,10 +188,58 @@ export function ResourceListHeader<T>({
             </Button>
           )}
 
+          {/* Column chooser */}
+          {columnOptions && onToggleColumn && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" title={t("resourceList.columns")}>
+                  <Columns3 className="size-3.5" />
+                  <span className="hidden @2xl:inline">
+                    {t("resourceList.columns")}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                  {t("resourceList.columnsHint")}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <div className="max-h-80 overflow-y-auto">
+                  {columnOptions.map((col) => {
+                    const isLastVisible =
+                      !col.hidden &&
+                      columnOptions.filter((c) => !c.hidden).length === 1;
+                    return (
+                      <DropdownMenuCheckboxItem
+                        key={col.key}
+                        checked={!col.hidden}
+                        disabled={isLastVisible}
+                        // Keep the menu open so several columns can be toggled.
+                        onSelect={(e) => e.preventDefault()}
+                        onCheckedChange={(checked) =>
+                          onToggleColumn(col.key, !checked)
+                        }
+                      >
+                        {col.label || col.key}
+                      </DropdownMenuCheckboxItem>
+                    );
+                  })}
+                </div>
+                {onResetColumns && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={onResetColumns}>
+                      {t("resourceList.resetColumns")}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
           {/* Refresh */}
           <Button
             variant="outline"
-            size="sm"
             onClick={onRefresh}
             disabled={isLoading}
             title={t("common.refresh")}

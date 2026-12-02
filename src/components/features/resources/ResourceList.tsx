@@ -2,7 +2,13 @@
 
 import { useState, useMemo, useCallback } from "react";
 import { RefreshCw, Circle } from "lucide-react";
+import { arrayMove } from "@dnd-kit/sortable";
 import { useTabsStore } from "@/lib/stores/tabs-store";
+import {
+  applyColumnPrefs,
+  EMPTY_PREFS,
+  useTableColumnsStore,
+} from "@/lib/stores/table-columns-store";
 import { useTranslations } from "next-intl";
 import { parseQuantityToBytes } from "./lib/utils";
 import { ResourceListHeader } from "./components/ResourceListHeader";
@@ -36,6 +42,8 @@ interface ResourceListProps<T> {
   onSortChange?: (key: string | null, direction: SortDirection) => void;
   /** Custom comparator for sort keys that don't map directly to item properties */
   customSortComparator?: (a: T, b: T) => number;
+  /** Key the column layout is saved under. Defaults to the active tab's resource type. */
+  tableId?: string;
 }
 
 export function ResourceList<T>({
@@ -61,6 +69,7 @@ export function ResourceList<T>({
   sortDirection: controlledSortDirection,
   onSortChange,
   customSortComparator,
+  tableId: tableIdProp,
 }: ResourceListProps<T>) {
   const t = useTranslations();
   const activeTabId = useTabsStore((s) => s.activeTabId);
@@ -70,6 +79,49 @@ export function ResourceList<T>({
   const setTabFilter = useTabsStore((s) => s.setTabFilter);
   const setSearchQuery = useCallback((q: string) => setTabSearch(activeTabId, q), [activeTabId, setTabSearch]);
   const setActiveFilter = useCallback((f: string | null) => setTabFilter(activeTabId, f), [activeTabId, setTabFilter]);
+  const activeTabType = useTabsStore(
+    (s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.type
+  );
+  const tableId = tableIdProp ?? activeTabType ?? title;
+  const savedPrefs = useTableColumnsStore((s) => s.tables[tableId]);
+  const prefs = savedPrefs ?? EMPTY_PREFS;
+  const setColumnOrder = useTableColumnsStore((s) => s.setOrder);
+  const setColumnHidden = useTableColumnsStore((s) => s.setHidden);
+  const setColumnWidth = useTableColumnsStore((s) => s.setWidth);
+  const resetColumns = useTableColumnsStore((s) => s.reset);
+  // Full order (hidden included) feeds the menu and reordering; search and
+  // sort keep using `columns`, so hiding a column never breaks them.
+  const orderedColumns = useMemo(
+    () => applyColumnPrefs(columns, { ...prefs, hidden: [] }),
+    [columns, prefs]
+  );
+  const visibleColumns = useMemo(
+    () => applyColumnPrefs(columns, prefs),
+    [columns, prefs]
+  );
+  const columnOptions = useMemo(
+    () =>
+      orderedColumns.map((c) => ({
+        key: String(c.key),
+        label: c.label,
+        hidden: !visibleColumns.includes(c),
+      })),
+    [orderedColumns, visibleColumns]
+  );
+  const handleReorderColumn = useCallback(
+    (activeKey: string, overKey: string) => {
+      const keys = orderedColumns.map((c) => String(c.key));
+      const from = keys.indexOf(activeKey);
+      const to = keys.indexOf(overKey);
+      if (from < 0 || to < 0) return;
+      setColumnOrder(tableId, arrayMove(keys, from, to));
+    },
+    [orderedColumns, setColumnOrder, tableId]
+  );
+  const handleResizeColumn = useCallback(
+    (key: string, width: number | null) => setColumnWidth(tableId, key, width),
+    [setColumnWidth, tableId]
+  );
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [internalSortKey, setInternalSortKey] = useState<string | null>(null);
   const [internalSortDirection, setInternalSortDirection] =
@@ -227,6 +279,9 @@ export function ResourceList<T>({
         onStartWatch={onStartWatch}
         onStopWatch={onStopWatch}
         onRefresh={onRefresh}
+        columnOptions={columnOptions}
+        onToggleColumn={(key, hidden) => setColumnHidden(tableId, key, hidden)}
+        onResetColumns={savedPrefs ? () => resetColumns(tableId) : undefined}
       />
 
       {error && (
@@ -246,7 +301,10 @@ export function ResourceList<T>({
         ) : (
           <ResourceTable
             data={filteredData}
-            columns={columns}
+            columns={visibleColumns}
+            columnWidths={prefs.widths}
+            onReorderColumn={handleReorderColumn}
+            onResizeColumn={handleResizeColumn}
             getRowKey={getRowKey}
             getRowClassName={getRowClassName}
             getRowNamespace={getRowNamespace}

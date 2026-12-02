@@ -2,7 +2,20 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
+import { useTranslations } from "next-intl";
 import {
   Table,
   TableBody,
@@ -26,6 +39,7 @@ import { getNamespaceColor } from "@/lib/utils/colors";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Column, ContextMenuItemDef, SortDirection } from "../types";
 import { ResourceActionsMenu } from "./ResourceActionsMenu";
+import { SortableColumnHead } from "./SortableColumnHead";
 import { renderMenuItems, type MenuSlots } from "./menu-items";
 import {
   isNavigationKey,
@@ -56,6 +70,10 @@ interface ResourceTableProps<T> {
   sortKey: string | null;
   sortDirection: SortDirection;
   onSort: (key: string) => void;
+  /** User-chosen pixel widths per column key; override `column.width`. */
+  columnWidths?: Record<string, number>;
+  onReorderColumn?: (activeKey: string, overKey: string) => void;
+  onResizeColumn?: (key: string, width: number | null) => void;
   hasBulkActions: boolean;
   selectedKeys: Set<string>;
   allSelected: boolean;
@@ -205,6 +223,9 @@ export function ResourceTable<T>({
   sortKey,
   sortDirection,
   onSort,
+  columnWidths = {},
+  onReorderColumn,
+  onResizeColumn,
   hasBulkActions,
   selectedKeys,
   allSelected,
@@ -216,7 +237,17 @@ export function ResourceTable<T>({
   // that must not be memoized (react-hooks/incompatible-library).
   "use no memo";
 
+  const t = useTranslations();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Distance keeps a plain click on a header working as click-to-sort.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+  );
+  const handleColumnDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over && active.id !== over.id) {
+      onReorderColumn?.(String(active.id), String(over.id));
+    }
+  };
 
   // The focused row is an index, not DOM focus: the virtualizer unmounts rows
   // that scroll out of the window, and an unmounted element cannot hold focus.
@@ -298,7 +329,9 @@ export function ResourceTable<T>({
     columns.length + (hasBulkActions ? 1 : 0) + (contextMenuItems ? 1 : 0);
   // Fixed layout (stable columns, no scroll jitter) only when widths are
   // declared; otherwise fall back to content-sized auto layout.
-  const hasFixedWidths = columns.some((c) => c.width);
+  // A user-resized column needs fixed layout too, or the width is only a hint.
+  const hasFixedWidths =
+    columns.some((c) => c.width) || Object.keys(columnWidths).length > 0;
 
   return (
     // overscroll-none kills the elastic bounce that left ghost rows above/below
@@ -324,6 +357,12 @@ export function ResourceTable<T>({
           headers, not per-row content, so variable action buttons can't jitter
           the layout sideways while scrolling. Tables without declared widths
           keep the content-sized auto layout. */}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToHorizontalAxis]}
+        onDragEnd={handleColumnDragEnd}
+      >
       <Table className={cn("w-full", hasFixedWidths && "min-w-max table-fixed")}>
         {/* translate-z-0: force the sticky header onto its own GPU layer so
             virtual rows scrolling under it don't leave repaint ghosts in
@@ -345,32 +384,23 @@ export function ResourceTable<T>({
                 />
               </TableHead>
             )}
-            {columns.map((column) => (
-              <TableHead
-                key={String(column.key)}
-                className={cn(
-                  "text-xs font-medium tracking-wider bg-background",
-                  column.width
-                )}
-              >
-                {column.sortable ? (
-                  <button
-                    onClick={() => onSort(String(column.key))}
-                    className="flex items-center gap-1 hover:text-foreground"
-                  >
-                    {column.label}
-                    {sortKey === column.key &&
-                      (sortDirection === "asc" ? (
-                        <ChevronUp className="size-3" />
-                      ) : (
-                        <ChevronDown className="size-3" />
-                      ))}
-                  </button>
-                ) : (
-                  column.label
-                )}
-              </TableHead>
-            ))}
+            <SortableContext
+              items={columns.map((c) => String(c.key))}
+              strategy={horizontalListSortingStrategy}
+            >
+              {columns.map((column) => (
+                <SortableColumnHead
+                  key={String(column.key)}
+                  column={column}
+                  width={columnWidths[String(column.key)]}
+                  sortKey={sortKey}
+                  sortDirection={sortDirection}
+                  onSort={onSort}
+                  onResize={onResizeColumn}
+                  resizeLabel={t("resourceList.resizeColumn")}
+                />
+              ))}
+            </SortableContext>
             {contextMenuItems && <TableHead className="w-12 bg-background" />}
           </TableRow>
         </TableHeader>
@@ -417,6 +447,7 @@ export function ResourceTable<T>({
           )}
         </TableBody>
       </Table>
+      </DndContext>
     </div>
   );
 }

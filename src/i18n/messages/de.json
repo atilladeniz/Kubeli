@@ -1114,7 +1114,10 @@
     "deselectAll": "Auswahl aufheben",
     "bulkActions": "Massenaktionen",
     "deleteSelected": "Ausgewählte löschen",
-    "exportSelected": "Ausgewählte exportieren"
+    "exportSelected": "Ausgewählte exportieren",
+    "resetColumns": "Layout zurücksetzen",
+    "resizeColumn": "Ziehen zum Anpassen, Doppelklick setzt zurück",
+    "columnsHint": "Spaltenköpfe ziehen zum Verschieben"
   },
   "resourceDetail": {
     "overview": "Übersicht",
