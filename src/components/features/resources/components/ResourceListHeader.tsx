@@ -97,7 +97,7 @@ export function ResourceListHeader<T>({
                   "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
                   activeFilter === null
                     ? "border-foreground bg-foreground text-background dark:border-zinc-500 dark:bg-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-600 classic-dark:border-zinc-500 classic-dark:bg-zinc-700 classic-dark:text-zinc-100 classic-dark:hover:bg-zinc-600"
-                    : "border-border/70 bg-muted text-foreground/80 hover:bg-muted/80",
+                    : "border-border/70 bg-muted text-foreground/80 hover:bg-muted/80"
                 )}
               >
                 {t("common.all")}
@@ -125,20 +125,17 @@ export function ResourceListHeader<T>({
                 return (
                   <button
                     key={filter.key}
-                    onClick={() => onFilterChange(isActive ? null : filter.key)}
+                    onClick={() =>
+                      onFilterChange(isActive ? null : filter.key)
+                    }
                     aria-pressed={isActive}
                     className={cn(
                       "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
-                      colorClasses[filter.color || "default"],
+                      colorClasses[filter.color || "default"]
                     )}
                   >
                     {filter.label}
-                    <span
-                      className={cn(
-                        "tabular-nums",
-                        isActive ? "opacity-90" : "opacity-80",
-                      )}
-                    >
+                    <span className={cn("tabular-nums", isActive ? "opacity-90" : "opacity-80")}>
                       {count}
                     </span>
                   </button>
