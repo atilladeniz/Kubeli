@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { ResourceList } from "../ResourceList";
 import type { Column } from "../types";
+import { useTableColumnsStore } from "@/lib/stores/table-columns-store";
 
 jest.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -11,6 +12,7 @@ jest.mock("@/lib/stores/tabs-store", () => ({
   useTabsStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
       activeTabId: "tab-1",
+      tabs: [{ id: "tab-1", type: "pods", title: "Pods" }],
       searchQueries: { "tab-1": mockSearchQuery },
       activeFilters: {},
       setTabSearch: jest.fn(),
@@ -28,14 +30,16 @@ jest.mock("../components/ResourceTable", () => {
   return {
     ResourceTable: ({
       data,
+      columns,
       getRowKey,
     }: {
       data: unknown[];
+      columns: { key: string }[];
       getRowKey: (item: unknown) => string;
     }) =>
       React.createElement(
         "div",
-        null,
+        { "data-testid": "table", "data-columns": columns.map((c) => c.key).join(",") },
         data.map((item) =>
           React.createElement(
             "div",
@@ -192,5 +196,69 @@ describe("ResourceList sorting by computed columns", () => {
   it.each(["asc", "desc"] as const)("keeps null values last when %s", (direction) => {
     renderSorted(direction);
     expect(rowOrder().slice(-1)[0]).toBe("none");
+  });
+});
+
+describe("ResourceList column layout", () => {
+  afterEach(() => {
+    mockSearchQuery = "";
+    useTableColumnsStore.setState({ tables: {} });
+  });
+
+  it("passes only visible columns in the saved order to the table", () => {
+    useTableColumnsStore.setState({
+      tables: { pods: { order: ["labels", "name"], hidden: [], widths: {} } },
+    });
+    renderList(columnsWithAccessor);
+    expect(screen.getByTestId("table")).toHaveAttribute("data-columns", "labels,name");
+  });
+
+  it("still searches a hidden column", () => {
+    useTableColumnsStore.setState({
+      tables: { pods: { order: [], hidden: ["labels"], widths: {} } },
+    });
+    mockSearchQuery = "app=web";
+    renderList(columnsWithAccessor);
+
+    expect(screen.getByTestId("table")).toHaveAttribute("data-columns", "name");
+    const rows = screen.getAllByTestId("row");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("uid-a");
+  });
+});
+
+describe("ResourceList hiding the sort column", () => {
+  afterEach(() => useTableColumnsStore.setState({ tables: {} }));
+
+  const renderSorted = () =>
+    render(
+      <ResourceList
+        title="Pods"
+        data={items}
+        columns={columnsWithAccessor}
+        isLoading={false}
+        error={null}
+        onRefresh={jest.fn()}
+        getRowKey={(item) => item.uid}
+        sortKey="name"
+        sortDirection="desc"
+        onSortChange={jest.fn()}
+      />
+    );
+  const rowOrder = () => screen.getAllByTestId("row").map((r) => r.textContent);
+
+  it("sorts by the column while it is visible", () => {
+    renderSorted();
+    expect(rowOrder()).toEqual(["uid-b", "uid-a"]);
+  });
+
+  it("ignores a sort on a hidden column, even one the view restores on mount", () => {
+    // Regression: views reset their default sort on remount, so rows were
+    // ordered by a hidden column with no chevron anywhere.
+    useTableColumnsStore.setState({
+      tables: { pods: { order: [], hidden: ["name"], widths: {} } },
+    });
+    renderSorted();
+    expect(rowOrder()).toEqual(["uid-a", "uid-b"]);
   });
 });

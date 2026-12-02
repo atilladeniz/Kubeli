@@ -758,10 +758,22 @@ summary *,
   cursor: pointer !important;
 }
 
+/* Grab cursor on draggable things (e.g. table column headers) */
+.cursor-grab,
+.cursor-grab * {
+  cursor: grab !important;
+}
+
 /* Grabbing cursor while actively dragging */
 .cursor-grabbing,
 .cursor-grabbing * {
   cursor: grabbing !important;
+}
+
+/* Column resize handle; on <body> while a resize drag is in progress */
+.cursor-col-resize,
+.cursor-col-resize * {
+  cursor: col-resize !important;
 }
 
 /* Text inputs inside interactive containers must keep text cursor */

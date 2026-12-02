@@ -1,8 +1,29 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
+import { useTranslations } from "next-intl";
 import {
   Table,
   TableBody,
@@ -26,6 +47,12 @@ import { getNamespaceColor } from "@/lib/utils/colors";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Column, ContextMenuItemDef, SortDirection } from "../types";
 import { ResourceActionsMenu } from "./ResourceActionsMenu";
+import {
+  SortableColumnHead,
+  measureClassWidth,
+  measureContentWidth,
+} from "./SortableColumnHead";
+import { MIN_COLUMN_WIDTH } from "@/lib/stores/table-columns-store";
 import { renderMenuItems, type MenuSlots } from "./menu-items";
 import {
   isNavigationKey,
@@ -43,6 +70,13 @@ const contextMenuSlots: MenuSlots = {
 };
 
 const ROW_HEIGHT = 44;
+const FALLBACK_COLUMN_WIDTH = 150;
+/** Cap for automatic widths, so one long text (e.g. an event message) can't
+ * push the table off screen. A double-click on the edge still fits fully. */
+const AUTO_MAX_COLUMN_WIDTH = 360;
+/** A saved width this close to the automatic width counts as automatic. */
+const AUTO_WIDTH_TOLERANCE = 2;
+const MEASURE_DEBOUNCE_MS = 150;
 const OVERSCAN = 10;
 
 interface ResourceTableProps<T> {
@@ -56,6 +90,10 @@ interface ResourceTableProps<T> {
   sortKey: string | null;
   sortDirection: SortDirection;
   onSort: (key: string) => void;
+  /** User-chosen pixel widths per column key; override `column.width`. */
+  columnWidths?: Record<string, number>;
+  onReorderColumn?: (activeKey: string, overKey: string) => void;
+  onColumnWidthsChange?: (widths: Record<string, number>) => void;
   hasBulkActions: boolean;
   selectedKeys: Set<string>;
   allSelected: boolean;
@@ -77,6 +115,7 @@ interface ResourceTableRowProps<T> {
   rowClassName?: string;
   hasBulkActions: boolean;
   isFixed: boolean;
+  hasFiller: boolean;
   onRowClick?: (item: T) => void;
   onFocusRow?: (index: number) => void;
   contextMenuItems?: (item: T) => ContextMenuItemDef[];
@@ -95,6 +134,7 @@ function ResourceTableRowInner<T>({
   rowClassName,
   hasBulkActions,
   isFixed,
+  hasFiller,
   onRowClick,
   onFocusRow,
   contextMenuItems,
@@ -151,7 +191,10 @@ function ResourceTableRowInner<T>({
           className={cn(
             "text-sm",
             column.width,
-            isFixed && !column.noTruncate && "truncate"
+            isFixed && !column.noTruncate && "truncate",
+            // A saved width can still be narrower than the content; clip
+            // instead of spilling into the next column.
+            isFixed && column.noTruncate && "overflow-hidden"
           )}
         >
           {column.render
@@ -161,6 +204,7 @@ function ResourceTableRowInner<T>({
               )}
         </TableCell>
       ))}
+      {hasFiller && <TableCell aria-hidden="true" />}
       {contextMenuItems && (
         <TableCell
           className="w-12 text-right"
@@ -205,6 +249,9 @@ export function ResourceTable<T>({
   sortKey,
   sortDirection,
   onSort,
+  columnWidths = {},
+  onReorderColumn,
+  onColumnWidthsChange,
   hasBulkActions,
   selectedKeys,
   allSelected,
@@ -216,7 +263,57 @@ export function ResourceTable<T>({
   // that must not be memoized (react-hooks/incompatible-library).
   "use no memo";
 
+  const t = useTranslations();
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Distance keeps a plain click on a header working as click-to-sort.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+  );
+  const headerRowRef = useRef<HTMLTableRowElement>(null);
+  // Store every column's current width, not just the dragged one: once the
+  // table is fixed layout, unsized columns would otherwise get equal shares.
+  // Saved widths of hidden columns are kept: the snapshot only sees the
+  // rendered headers.
+  // Only widths that differ from the automatic width are stored. A column
+  // dragged or double-clicked back to its auto width drops out again, so a
+  // layout that matches the default is recognized as the default.
+  const handleResizeColumn = (key: string, width: number) => {
+    const widths: Record<string, number> = { ...columnWidths, [key]: width };
+    for (const [k, w] of Object.entries(widths)) {
+      const auto = autoWidths[k];
+      if (auto !== undefined && Math.abs(w - auto) <= AUTO_WIDTH_TOLERANCE) {
+        delete widths[k];
+      }
+    }
+    onColumnWidthsChange?.(widths);
+  };
+  const tableScope = useId();
+
+  // A class, not body.style.cursor: globals.css forces `cursor: default
+  // !important` on every element, which an inline style can't beat.
+  const setDragCursor = (dragging: boolean) => {
+    document.body.classList.toggle("cursor-grabbing", dragging);
+  };
+  // Unmounting mid-gesture (e.g. a tab switch) skips the end callbacks.
+  useEffect(
+    () => () => {
+      document.body.classList.remove("cursor-grabbing", "cursor-col-resize");
+    },
+    []
+  );
+  // dnd-kit moves headers by transform only, so nothing in the DOM says a
+  // column drag is running; the measuring effect checks this instead.
+  const columnDragActiveRef = useRef(false);
+  const setColumnDragging = (dragging: boolean) => {
+    columnDragActiveRef.current = dragging;
+    setDragCursor(dragging);
+  };
+  const handleColumnDragEnd = ({ active, over }: DragEndEvent) => {
+    setColumnDragging(false);
+    if (over && active.id !== over.id) {
+      onReorderColumn?.(String(active.id), String(over.id));
+    }
+  };
 
   // The focused row is an index, not DOM focus: the virtualizer unmounts rows
   // that scroll out of the window, and an unmounted element cannot hold focus.
@@ -237,6 +334,63 @@ export function ResourceTable<T>({
     // estimate until a real height is available.
     measureElement: (el) => el.getBoundingClientRect().height || ROW_HEIGHT,
   });
+
+  // Every column's automatic width: like a double-click on its edge, header
+  // and content in full, never cut off. A saved width overrides it. Only the
+  // rendered rows can be measured, so this re-runs when the data or the
+  // virtual window changes and only ever grows a column, so typing a search
+  // or scrolling doesn't make columns jump. A new column set (or new labels,
+  // e.g. after a language switch) starts over and is measured before paint;
+  // follow-up measurements are debounced, as a watch can fire in bursts.
+  const [autoWidths, setAutoWidths] = useState<Record<string, number>>({});
+  const columnSignature = columns
+    .map((c) => `${String(c.key)}=${c.label}`)
+    .join("\u0000");
+  const measureEpoch = `${columnSignature}|${hasBulkActions}`;
+  const measuredEpochRef = useRef<string | null>(null);
+  const firstVirtualIndex = virtualizer.getVirtualItems()[0]?.index ?? 0;
+  const virtualWindow = Math.floor(firstVirtualIndex / OVERSCAN);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const row = headerRowRef.current;
+      const table = row?.closest("table");
+      if (!row || !table) return;
+      // A resize (freezeColumns sets an inline table layout) or a column
+      // drag owns the layout right now; measuring would move columns under
+      // the pointer.
+      if (table.style.tableLayout || columnDragActiveRef.current) return;
+      const measured = measureAutoWidths(
+        row,
+        table,
+        columns,
+        hasBulkActions ? 1 : 0
+      );
+      const fresh = measuredEpochRef.current !== measureEpoch;
+      measuredEpochRef.current = measureEpoch;
+      setAutoWidths((prev) => {
+        if (fresh) return measured;
+        const next = { ...prev };
+        let grew = false;
+        for (const [k, w] of Object.entries(measured)) {
+          if (!(w <= (next[k] ?? 0))) {
+            next[k] = w;
+            grew = true;
+          }
+        }
+        return grew ? next : prev;
+      });
+    };
+    if (measuredEpochRef.current !== measureEpoch) {
+      measure();
+      return;
+    }
+    const timer = setTimeout(measure, MEASURE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // columns is a new array on most renders; keys and labels are in
+    // measureEpoch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measureEpoch, data, virtualWindow]);
+
 
   // Follow the focused resource through watch updates that reorder or remove
   // rows, so the focus stays on what the user was looking at.
@@ -294,11 +448,43 @@ export function ResourceTable<T>({
     virtualRows.length > 0
       ? virtualizer.getTotalSize() - virtualRows[virtualRows.length - 1].end
       : 0;
+  // Fixed layout (stable columns, no scroll jitter) whenever widths exist:
+  // declared by the view, saved by the user, or measured (autoWidths).
+  const hasFixedWidths =
+    columns.some((c) => c.width) ||
+    Object.keys(columnWidths).length > 0 ||
+    Object.keys(autoWidths).length > 0;
+  // The filler takes whatever space the columns don't use, like the empty
+  // area right of the last column in a spreadsheet. Columns then sit at
+  // exactly their auto or saved width, which is what makes "same as the
+  // default" detectable, and narrowing one never stretches the others.
+  // The last column without a declared or saved width (e.g. an event
+  // message) takes the leftover space, as before automatic widths existed;
+  // the table's min-width keeps it at least at its automatic width. Only
+  // when every column has a width does an empty filler take the rest.
+  const flexKey = [...columns]
+    .reverse()
+    .map((c) => String(c.key))
+    .find(
+      (k) =>
+        !columns.find((c) => String(c.key) === k)?.width &&
+        columnWidths[k] === undefined
+    );
+  const hasFiller = hasFixedWidths && flexKey === undefined;
+  const tableMinWidth =
+    flexKey !== undefined && Object.keys(autoWidths).length > 0
+      ? columns.reduce(
+          (sum, c) =>
+            sum +
+            (columnWidths[String(c.key)] ?? autoWidths[String(c.key)] ?? 0),
+          (hasBulkActions ? 32 : 0) + (contextMenuItems ? 48 : 0)
+        )
+      : undefined;
   const columnCount =
-    columns.length + (hasBulkActions ? 1 : 0) + (contextMenuItems ? 1 : 0);
-  // Fixed layout (stable columns, no scroll jitter) only when widths are
-  // declared; otherwise fall back to content-sized auto layout.
-  const hasFixedWidths = columns.some((c) => c.width);
+    columns.length +
+    (hasBulkActions ? 1 : 0) +
+    (contextMenuItems ? 1 : 0) +
+    (hasFiller ? 1 : 0);
 
   return (
     // overscroll-none kills the elastic bounce that left ghost rows above/below
@@ -307,6 +493,7 @@ export function ResourceTable<T>({
     // can't renegotiate widths as rows scroll through the virtual window.
     <div
       ref={scrollRef}
+      data-table-scope={tableScope}
       className="h-full overflow-auto overscroll-none focus:outline-none"
       // The container holds the tab stop, not the rows: with virtualization a
       // per-row tabIndex would put thousands of stops in the tab order.
@@ -322,14 +509,26 @@ export function ResourceTable<T>({
     >
       {/* table-fixed only when columns declare widths: widths then come from the
           headers, not per-row content, so variable action buttons can't jitter
-          the layout sideways while scrolling. Tables without declared widths
-          keep the content-sized auto layout. */}
-      <Table className={cn("w-full", hasFixedWidths && "min-w-max table-fixed")}>
+          the layout sideways while scrolling. Without declared or saved widths
+          the columns get measured content widths (autoWidths), so in practice
+          every table is fixed layout. */}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToHorizontalAxis]}
+        onDragStart={() => setColumnDragging(true)}
+        onDragCancel={() => setColumnDragging(false)}
+        onDragEnd={handleColumnDragEnd}
+      >
+      <Table
+        className={cn("w-full", hasFixedWidths && "min-w-max table-fixed")}
+        style={tableMinWidth ? { minWidth: tableMinWidth } : undefined}
+      >
         {/* translate-z-0: force the sticky header onto its own GPU layer so
             virtual rows scrolling under it don't leave repaint ghosts in
             WebKit. */}
         <TableHeader className="sticky top-0 z-20 bg-background [transform:translateZ(0)]">
-          <TableRow>
+          <TableRow ref={headerRowRef}>
             {hasBulkActions && (
               <TableHead className="w-8 bg-background pl-3.5">
                 <Checkbox
@@ -345,32 +544,34 @@ export function ResourceTable<T>({
                 />
               </TableHead>
             )}
-            {columns.map((column) => (
-              <TableHead
-                key={String(column.key)}
-                className={cn(
-                  "text-xs font-medium tracking-wider bg-background",
-                  column.width
-                )}
-              >
-                {column.sortable ? (
-                  <button
-                    onClick={() => onSort(String(column.key))}
-                    className="flex items-center gap-1 hover:text-foreground"
-                  >
-                    {column.label}
-                    {sortKey === column.key &&
-                      (sortDirection === "asc" ? (
-                        <ChevronUp className="size-3" />
-                      ) : (
-                        <ChevronDown className="size-3" />
-                      ))}
-                  </button>
-                ) : (
-                  column.label
-                )}
-              </TableHead>
-            ))}
+            <SortableContext
+              items={columns.map((c) => String(c.key))}
+              strategy={horizontalListSortingStrategy}
+            >
+              {columns.map((column, index) => (
+                <SortableColumnHead
+                  tableScope={tableScope}
+                  cellIndex={index + 1 + (hasBulkActions ? 1 : 0)}
+                  key={String(column.key)}
+                  column={column}
+                  width={
+                    String(column.key) === flexKey
+                      ? undefined
+                      : columnWidths[String(column.key)] ??
+                    autoWidths[String(column.key)] ??
+                    // Not measured yet (first frame): keep unsized columns
+                    // from collapsing next to the filler.
+                    (hasFiller && !column.width ? FALLBACK_COLUMN_WIDTH : undefined)
+                  }
+                  sortKey={sortKey}
+                  sortDirection={sortDirection}
+                  onSort={onSort}
+                  onResize={onColumnWidthsChange ? handleResizeColumn : undefined}
+                  resizeLabel={t("resourceList.resizeColumn")}
+                />
+              ))}
+            </SortableContext>
+            {hasFiller && <TableHead aria-hidden="true" className="bg-background" />}
             {contextMenuItems && <TableHead className="w-12 bg-background" />}
           </TableRow>
         </TableHeader>
@@ -400,6 +601,7 @@ export function ResourceTable<T>({
                 rowClassName={getRowClassName?.(item)}
                 hasBulkActions={hasBulkActions}
                 isFixed={hasFixedWidths}
+                hasFiller={hasFiller}
                 onRowClick={onRowClick}
                 onFocusRow={moveFocus}
                 contextMenuItems={contextMenuItems}
@@ -417,6 +619,51 @@ export function ResourceTable<T>({
           )}
         </TableBody>
       </Table>
+      </DndContext>
     </div>
   );
+}
+
+/**
+ * Content widths for every column: squeeze all of them under fixed layout,
+ * measure, then hand the table back untouched.
+ */
+function measureAutoWidths<T>(
+  row: HTMLTableRowElement,
+  table: HTMLTableElement,
+  columns: Column<T>[],
+  leadingCells: number
+): Record<string, number> {
+  const heads = Array.from(
+    row.querySelectorAll<HTMLElement>("th[data-column-key]")
+  );
+  const previous = heads.map((h) => h.style.width);
+  const { tableLayout, width, minWidth } = table.style;
+  // Squeezing shrinks the scroll area and the browser clamps scrollLeft;
+  // without this a table scrolled sideways jumps back on every update.
+  const scroller = table.parentElement;
+  const scrollLeft = scroller?.scrollLeft ?? 0;
+  table.style.tableLayout = "fixed";
+  table.style.width = "1px";
+  table.style.minWidth = "0";
+  heads.forEach((h) => (h.style.width = `${MIN_COLUMN_WIDTH}px`));
+
+  const widths: Record<string, number> = {};
+  columns.forEach((column, i) => {
+    const th = heads[i];
+    if (!th) return;
+    // The view's declared width stays a floor: metric cells grow once their
+    // data arrives, after this measurement.
+    const floor = Math.max(MIN_COLUMN_WIDTH, measureClassWidth(column.width));
+    const content = Math.min(
+      AUTO_MAX_COLUMN_WIDTH,
+      measureContentWidth(th, table, i + 1 + leadingCells)
+    );
+    widths[String(column.key)] = Math.max(floor, content);
+  });
+
+  heads.forEach((h, i) => (h.style.width = previous[i]));
+  Object.assign(table.style, { tableLayout, width, minWidth });
+  if (scroller) scroller.scrollLeft = scrollLeft;
+  return widths;
 }

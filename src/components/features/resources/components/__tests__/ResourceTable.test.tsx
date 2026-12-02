@@ -1,6 +1,15 @@
 import { fireEvent, render } from "@testing-library/react";
 import { ResourceTable } from "../ResourceTable";
+import {
+  columnDragCss,
+  measureBadgeWidth,
+  measureContentWidth,
+} from "../SortableColumnHead";
 import type { Column, ContextMenuItemDef } from "../../types";
+
+jest.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
 
 interface Item {
   name: string;
@@ -125,19 +134,20 @@ describe("ResourceTable virtualization", () => {
     );
   });
 
-  it("uses table-fixed only when columns declare widths", () => {
-    const auto = render(<ResourceTable {...baseProps} data={makeItems(3)} />);
-    expect(auto.container.querySelector("table")?.className).not.toContain("table-fixed");
-    auto.unmount();
-
-    const fixed = render(
-      <ResourceTable
-        {...baseProps}
-        columns={[{ key: "name", label: "Name", width: "w-64" }, columns[1]]}
-        data={makeItems(3)}
-      />
-    );
-    expect(fixed.container.querySelector("table")?.className).toContain("table-fixed");
+  it("sizes every column to its content when no widths are saved", () => {
+    // Regression: content-sized defaults cut off headers like "AGE" with
+    // its sort chevron; columns now start out like an auto-fit.
+    const { container } = render(<ResourceTable {...baseProps} data={makeItems(3)} />);
+    const table = container.querySelector("table")!;
+    expect(table.className).toContain("table-fixed");
+    const th = (key: string) =>
+      container.querySelector<HTMLElement>(`th[data-column-key="${key}"]`)!;
+    expect(parseInt(th("name").style.width, 10)).toBeGreaterThan(0);
+    // The last column without a declared width takes the leftover space
+    // (like the event message did before); the table's min-width keeps it
+    // at least at its automatic width.
+    expect(th("status").style.width).toBe("");
+    expect(parseInt(table.style.minWidth, 10)).toBeGreaterThan(0);
   });
 });
 
@@ -337,5 +347,278 @@ describe("ResourceTable keyboard navigation", () => {
     rerender(<ResourceTable {...baseProps} data={[]} />);
     expect(focusedRow(container)).toBeNull();
     expect(grid(container).getAttribute("aria-activedescendant")).toBeNull();
+  });
+});
+
+describe("ResourceTable user column widths", () => {
+  it("clips no-truncate cells instead of letting them spill into the next column", () => {
+    // Regression: a narrowed actions column let its buttons overflow into
+    // the neighbouring cells.
+    const cols: Column<Item>[] = [
+      { key: "name", label: "Name" },
+      { key: "status", label: "Status", noTruncate: true },
+    ];
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        columns={cols}
+        data={makeItems(1)}
+        columnWidths={{ name: 200, status: 60 }}
+      />,
+    );
+    const cells = dataRows(container)[0].querySelectorAll("td");
+    expect(cells[0]).toHaveClass("truncate");
+    expect(cells[1]).toHaveClass("overflow-hidden");
+    expect(cells[1]).not.toHaveClass("truncate");
+  });
+});
+
+describe("ResourceTable column resize", () => {
+  it("ignores a click with a few px of jitter on the handle", () => {
+    // Regression: 1px of movement saved every width and marked the layout
+    // as customized.
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]'
+    )!;
+    const fire = (type: string, clientX: number) =>
+      handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+    fire("pointerdown", 0);
+    fire("pointermove", 1);
+    fire("pointerup", 1);
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
+  });
+
+  // jsdom has no pointer capture.
+  beforeAll(() => {
+    HTMLElement.prototype.setPointerCapture = jest.fn();
+  });
+  afterAll(() => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).setPointerCapture;
+  });
+
+  it("keeps saved widths of hidden columns when another column is resized", () => {
+    // Regression: the snapshot only covered rendered headers, so a resize
+    // dropped the saved width of every hidden column.
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        columnWidths={{ name: 200, hiddenCol: 300 }}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />,
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]',
+    )!;
+    const fire = (type: string, clientX: number) =>
+      handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+    fire("pointerdown", 0);
+    fire("pointermove", 40);
+    fire("pointerup", 40);
+
+    // Only the changed column is stored next to the existing hidden one;
+    // "status" stays on its automatic width.
+    expect(onColumnWidthsChange).toHaveBeenCalledWith({
+      hiddenCol: 300,
+      name: 840,
+    });
+  });
+
+  it("drops a saved width once it is back at the automatic width", () => {
+    // Regression: dragging a column back to where it started still left a
+    // saved width, so the layout stayed marked as customized.
+    // In jsdom every column measures to MIN_COLUMN_WIDTH (48px) automatically.
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        columnWidths={{ name: 200 }}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />,
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]',
+    )!;
+    const fire = (type: string, clientX: number) =>
+      handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+    // offsetWidth is mocked to 800; drag far left to hit the 48px floor
+    fire("pointerdown", 800);
+    fire("pointermove", 0);
+    fire("pointerup", 0);
+    expect(onColumnWidthsChange).toHaveBeenCalledWith({});
+  });
+});
+
+describe("ResourceTable saved and automatic widths", () => {
+  it("keeps unsaved columns on their automatic width next to saved ones", () => {
+    // Regression: a column without a saved width (shown again, new in an
+    // update) shared the leftover space with the filler column.
+    const threeColumns: Column<Item>[] = [
+      ...columns,
+      { key: "extra", label: "Extra" },
+    ];
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        columns={threeColumns}
+        data={makeItems(1)}
+        columnWidths={{ name: 200 }}
+      />,
+    );
+    const th = (key: string) =>
+      container.querySelector<HTMLElement>(`th[data-column-key="${key}"]`)!;
+    expect(th("name").style.width).toBe("200px");
+    expect(th("status").style.width).toBe("48px");
+    // "extra" is the flexible column that takes the leftover
+    expect(th("extra").style.width).toBe("");
+  });
+});
+
+describe("columnDragCss", () => {
+  it("never targets the virtualizer spacer rows", () => {
+    // Regression: tr > :nth-child(1) matched the aria-hidden spacer cell,
+    // putting will-change and a background on a huge invisible cell.
+    for (const dragging of [true, false]) {
+      const css = columnDragCss("s", 1, 10, undefined, dragging);
+      const selectors = css
+        .match(/[^{}]+(?=\{)/g)!
+        .filter((sel) => sel.includes("tbody") || !sel.includes("thead"));
+      selectors.forEach((sel) =>
+        expect(sel).toContain("tr:not([aria-hidden])"),
+      );
+    }
+  });
+});
+
+describe("ResourceTable automatic widths", () => {
+  it("caps automatic widths so one long text can't take over the table", () => {
+    // Regression: an event message measured several thousand px wide and
+    // pushed every other column off screen.
+    jest.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(5000);
+    const { container } = render(<ResourceTable {...baseProps} data={makeItems(1)} />);
+    const name = container.querySelector<HTMLElement>('th[data-column-key="name"]')!;
+    expect(name.style.width).toBe("360px");
+  });
+});
+
+describe("column measuring", () => {
+  const buildTable = () => {
+    const table = document.createElement("table");
+    table.innerHTML =
+      '<thead><tr><th></th></tr></thead>' +
+      '<tbody><tr><td style="padding-right:8px"><span data-slot="badge">Warning</span></td></tr></tbody>';
+    document.body.appendChild(table);
+    return table;
+  };
+
+  it("counts the cell's end padding when fitting content", () => {
+    // Regression: scrollWidth leaves out the end padding, so fitted badge
+    // columns came out a few px short and showed an ellipsis.
+    // The cell overflows (100 > 90); its children don't.
+    jest
+      .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === "TD" ? 100 : 0;
+      });
+    jest
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === "TD" ? 90 : 0;
+      });
+    const table = buildTable();
+    const th = table.querySelector("th")!;
+    // 100 content + 8 td end padding + 2 slack
+    expect(measureContentWidth(th, table, 1)).toBe(110);
+    table.remove();
+  });
+
+  it("adds no end padding when the content fits", () => {
+    // Fitting content's scrollWidth already includes the padding.
+    jest.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100);
+    jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    const table = buildTable();
+    const th = table.querySelector("th")!;
+    expect(measureContentWidth(th, table, 1)).toBe(102);
+    table.remove();
+  });
+
+  it("keeps a column at least as wide as its widest badge", () => {
+    // Regression: narrowing a column cut badges in half.
+    const table = buildTable();
+    const td = table.querySelector("td")!;
+    const badge = table.querySelector<HTMLElement>("[data-slot='badge']")!;
+    td.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
+    badge.getBoundingClientRect = () => ({ right: 190 }) as DOMRect;
+    expect(measureBadgeWidth(table, 1)).toBe(98);
+    table.remove();
+  });
+
+  it("does not treat a usage-bar track as a badge", () => {
+    // Regression: the rounded-full bar in CPU/Memory cells spans the whole
+    // cell, so those columns could never be narrowed.
+    const table = buildTable();
+    const td = table.querySelector("td")!;
+    td.innerHTML = '<div class="h-1 rounded-full"></div>';
+    td.getBoundingClientRect = () => ({ left: 100 }) as DOMRect;
+    (td.firstElementChild as HTMLElement).getBoundingClientRect = () =>
+      ({ right: 260 }) as DOMRect;
+    expect(measureBadgeWidth(table, 1)).toBe(0);
+    table.remove();
+  });
+});
+
+describe("ResourceTable double-click auto-fit", () => {
+  it("saves nothing when the column already fits its content", () => {
+    // Regression: after a layout reset, a double-click that changed nothing
+    // still stored every width and marked the layout as customized.
+    // offsetWidth is 800 (beforeEach); content measures 798 + 2 slack.
+    jest.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(798);
+    jest.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(798);
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]'
+    )!;
+    fireEvent.doubleClick(handle);
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("ResourceTable double-click matches the default width", () => {
+  it("does not go below the view's declared width, like the automatic width", () => {
+    // Regression: auto widths use the declared width as a floor, the
+    // double-click didn't, so it stored a narrower width and the layout
+    // stayed marked as customized.
+    // jsdom: content measures ~2px, the declared class measures 800px.
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        columns={[{ key: "name", label: "Name", width: "w-40" }, columns[1]]}
+        data={makeItems(1)}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />,
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]',
+    )!;
+    fireEvent.doubleClick(handle);
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
   });
 });

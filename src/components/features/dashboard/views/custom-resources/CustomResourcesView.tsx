@@ -127,6 +127,7 @@ export function CustomResourcesView({
   return (
     <ResourceList
       title={`${t("navigation.customResources")} / ${definition.group} / ${definition.kind}`}
+      tableId={`crd:${definition.group}/${definition.kind}`}
       data={data}
       columns={translateColumns(columns, t)}
       isLoading={isLoading}

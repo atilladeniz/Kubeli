@@ -2,7 +2,15 @@
 
 import { useState, useMemo, useCallback } from "react";
 import { RefreshCw, Circle } from "lucide-react";
+import { arrayMove } from "@dnd-kit/sortable";
 import { useTabsStore } from "@/lib/stores/tabs-store";
+import {
+  applyColumnPrefs,
+  EMPTY_PREFS,
+  isColumnLayoutCustomized,
+  mergeColumnOrder,
+  useTableColumnsStore,
+} from "@/lib/stores/table-columns-store";
 import { useTranslations } from "next-intl";
 import { parseQuantityToBytes } from "./lib/utils";
 import { ResourceListHeader } from "./components/ResourceListHeader";
@@ -36,6 +44,8 @@ interface ResourceListProps<T> {
   onSortChange?: (key: string | null, direction: SortDirection) => void;
   /** Custom comparator for sort keys that don't map directly to item properties */
   customSortComparator?: (a: T, b: T) => number;
+  /** Key the column layout is saved under. Defaults to the active tab's resource type. */
+  tableId?: string;
 }
 
 export function ResourceList<T>({
@@ -61,6 +71,7 @@ export function ResourceList<T>({
   sortDirection: controlledSortDirection,
   onSortChange,
   customSortComparator,
+  tableId: tableIdProp,
 }: ResourceListProps<T>) {
   const t = useTranslations();
   const activeTabId = useTabsStore((s) => s.activeTabId);
@@ -70,13 +81,77 @@ export function ResourceList<T>({
   const setTabFilter = useTabsStore((s) => s.setTabFilter);
   const setSearchQuery = useCallback((q: string) => setTabSearch(activeTabId, q), [activeTabId, setTabSearch]);
   const setActiveFilter = useCallback((f: string | null) => setTabFilter(activeTabId, f), [activeTabId, setTabFilter]);
+  const activeTabType = useTabsStore(
+    (s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.type
+  );
+  // Never the (translated) title: a language switch would lose the layout.
+  const tableId =
+    tableIdProp ??
+    activeTabType ??
+    `columns:${columns.map((c) => String(c.key)).join(",")}`;
+  const savedPrefs = useTableColumnsStore((s) => s.tables[tableId]);
+  const prefs = savedPrefs ?? EMPTY_PREFS;
+  const setColumnOrder = useTableColumnsStore((s) => s.setOrder);
+  const setColumnHidden = useTableColumnsStore((s) => s.setHidden);
+  const setColumnWidths = useTableColumnsStore((s) => s.setWidths);
+  const resetColumns = useTableColumnsStore((s) => s.reset);
+  // Full order (hidden included) feeds the menu and reordering; search and
+  // sort keep using `columns`, so hiding a column never breaks them.
+  const orderedColumns = useMemo(
+    () => applyColumnPrefs(columns, { ...prefs, hidden: [] }),
+    [columns, prefs]
+  );
+  const visibleColumns = useMemo(
+    () => applyColumnPrefs(columns, prefs),
+    [columns, prefs]
+  );
+  const isCustomized = useMemo(
+    () => isColumnLayoutCustomized(columns, prefs),
+    [columns, prefs]
+  );
+  const columnOptions = useMemo(
+    () =>
+      orderedColumns.map((c) => ({
+        key: String(c.key),
+        label: c.label,
+        hidden: !visibleColumns.includes(c),
+      })),
+    [orderedColumns, visibleColumns]
+  );
+  const handleReorderColumn = useCallback(
+    (activeKey: string, overKey: string) => {
+      const keys = orderedColumns.map((c) => String(c.key));
+      const from = keys.indexOf(activeKey);
+      const to = keys.indexOf(overKey);
+      if (from < 0 || to < 0) return;
+      setColumnOrder(
+        tableId,
+        mergeColumnOrder(prefs.order, arrayMove(keys, from, to))
+      );
+    },
+    [orderedColumns, prefs.order, setColumnOrder, tableId]
+  );
+  const handleColumnWidthsChange = useCallback(
+    (widths: Record<string, number>) => setColumnWidths(tableId, widths),
+    [setColumnWidths, tableId]
+  );
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [internalSortKey, setInternalSortKey] = useState<string | null>(null);
   const [internalSortDirection, setInternalSortDirection] =
     useState<SortDirection>("asc");
 
   const isControlled = onSortChange !== undefined;
-  const sortKey = isControlled ? controlledSortKey ?? null : internalSortKey;
+  const requestedSortKey = isControlled
+    ? controlledSortKey ?? null
+    : internalSortKey;
+  // Views restore their default sort on mount (e.g. created_at). If the user
+  // hid that column, sorting by it would order rows with no visible chevron.
+  const sortKey =
+    requestedSortKey &&
+    prefs.hidden.includes(requestedSortKey) &&
+    columns.some((c) => String(c.key) === requestedSortKey)
+      ? null
+      : requestedSortKey;
   const sortDirection = isControlled
     ? controlledSortDirection ?? "asc"
     : internalSortDirection;
@@ -176,6 +251,9 @@ export function ResourceList<T>({
     }
   };
 
+  const handleToggleColumn = (key: string, hidden: boolean) =>
+    setColumnHidden(tableId, key, hidden);
+
   const hasBulkActions = bulkActions && bulkActions.length > 0;
   const allSelected =
     filteredData.length > 0 &&
@@ -227,6 +305,11 @@ export function ResourceList<T>({
         onStartWatch={onStartWatch}
         onStopWatch={onStopWatch}
         onRefresh={onRefresh}
+        columnOptions={columnOptions}
+        onToggleColumn={handleToggleColumn}
+        // Only offered (and the Columns button marked) when the layout differs
+        // from the view's default.
+        onResetColumns={isCustomized ? () => resetColumns(tableId) : undefined}
       />
 
       {error && (
@@ -246,7 +329,10 @@ export function ResourceList<T>({
         ) : (
           <ResourceTable
             data={filteredData}
-            columns={columns}
+            columns={visibleColumns}
+            columnWidths={prefs.widths}
+            onReorderColumn={handleReorderColumn}
+            onColumnWidthsChange={handleColumnWidthsChange}
             getRowKey={getRowKey}
             getRowClassName={getRowClassName}
             getRowNamespace={getRowNamespace}
