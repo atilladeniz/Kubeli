@@ -366,3 +366,32 @@ describe("ResourceTable user column widths", () => {
     expect(cells[1]).not.toHaveClass("truncate");
   });
 });
+
+describe("ResourceTable column resize", () => {
+  it("keeps saved widths of hidden columns when another column is resized", () => {
+    // Regression: the snapshot only covered rendered headers, so a resize
+    // dropped the saved width of every hidden column.
+    HTMLElement.prototype.setPointerCapture = jest.fn();
+    const onColumnWidthsChange = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        columnWidths={{ name: 200, hiddenCol: 300 }}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+    const handle = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"] [role="separator"]'
+    )!;
+    const fire = (type: string, clientX: number) =>
+      handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+    fire("pointerdown", 0);
+    fire("pointermove", 40);
+    fire("pointerup", 40);
+
+    expect(onColumnWidthsChange).toHaveBeenCalledWith(
+      expect.objectContaining({ hiddenCol: 300, name: 840, status: 800 })
+    );
+  });
+});

@@ -14,7 +14,7 @@ interface SortableColumnHeadProps<T> {
   sortKey: string | null;
   sortDirection: SortDirection;
   onSort: (key: string) => void;
-  onResize?: (key: string, width: number | null) => void;
+  onResize?: (key: string, width: number) => void;
   resizeLabel: string;
   /** Scopes the column CSS to this table (value of data-table-scope). */
   tableScope: string;
@@ -141,7 +141,7 @@ export function SortableColumnHead<T>({
       {...listeners}
       style={{ width }}
       className={cn(
-        "group/head relative pr-4 text-xs font-medium tracking-wider bg-background cursor-grab select-none",
+        "group/head relative pr-4 [&:last-child>[role=separator]]:right-0 text-xs font-medium tracking-wider bg-background cursor-grab select-none",
         column.width,
         isDragging && "cursor-grabbing",
       )}
@@ -205,7 +205,9 @@ function columnDragCss(
   transition: string | undefined,
   isDragging: boolean,
 ): string {
-  const cells = `[data-table-scope="${scope}"] tr > :nth-child(${cellIndex})`;
+  // :not([aria-hidden]) skips the virtualizer's spacer rows, whose single
+  // cell can be thousands of pixels tall.
+  const cells = `[data-table-scope="${scope}"] tr:not([aria-hidden]) > :nth-child(${cellIndex})`;
   if (!isDragging) {
     // Neighbours only move when the drop target changes, then animate.
     return `${cells} { transform: translate3d(${x}px, 0, 0); transition: ${transition ?? "none"}; }`;

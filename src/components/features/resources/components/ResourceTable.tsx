@@ -57,6 +57,7 @@ const contextMenuSlots: MenuSlots = {
 };
 
 const ROW_HEIGHT = 44;
+const FALLBACK_COLUMN_WIDTH = 150;
 const OVERSCAN = 10;
 
 interface ResourceTableProps<T> {
@@ -252,14 +253,10 @@ export function ResourceTable<T>({
   const headerRowRef = useRef<HTMLTableRowElement>(null);
   // Store every column's current width, not just the dragged one: once the
   // table is fixed layout, unsized columns would otherwise get equal shares.
-  const handleResizeColumn = (key: string, width: number | null) => {
-    if (width === null) {
-      const rest = { ...columnWidths };
-      delete rest[key];
-      onColumnWidthsChange?.(rest);
-      return;
-    }
-    const widths: Record<string, number> = {};
+  // Saved widths of hidden columns are kept: the snapshot only sees the
+  // rendered headers.
+  const handleResizeColumn = (key: string, width: number) => {
+    const widths: Record<string, number> = { ...columnWidths };
     headerRowRef.current
       ?.querySelectorAll<HTMLElement>("th[data-column-key]")
       .forEach((th) => (widths[th.dataset.columnKey!] = th.offsetWidth));
@@ -432,7 +429,13 @@ export function ResourceTable<T>({
                   cellIndex={index + 1 + (hasBulkActions ? 1 : 0)}
                   key={String(column.key)}
                   column={column}
-                  width={columnWidths[String(column.key)]}
+                  width={
+                    columnWidths[String(column.key)] ??
+                    // A column that appears after widths were saved (shown
+                    // again, new in an update, dynamic CRD column) would
+                    // otherwise share the leftover with the filler.
+                    (hasFiller && !column.width ? FALLBACK_COLUMN_WIDTH : undefined)
+                  }
                   sortKey={sortKey}
                   sortDirection={sortDirection}
                   onSort={onSort}
