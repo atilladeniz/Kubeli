@@ -1,7 +1,7 @@
 "use client";
 
 import { useSortable } from "@dnd-kit/sortable";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
 import { TableHead } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { MIN_COLUMN_WIDTH } from "@/lib/stores/table-columns-store";
@@ -42,7 +42,8 @@ export function SortableColumnHead<T>({
     // Freeze every column at its current width under fixed layout, so tables
     // that were content-sized don't reflow while one column is dragged.
     const heads = Array.from(
-      th.parentElement?.querySelectorAll<HTMLElement>("th[data-column-key]") ?? []
+      th.parentElement?.querySelectorAll<HTMLElement>("th[data-column-key]") ??
+        [],
     );
     const previous = heads.map((h) => h.style.width);
     const frozen = heads.map((h) => h.offsetWidth);
@@ -95,31 +96,39 @@ export function SortableColumnHead<T>({
       {...listeners}
       style={{
         width,
-        transform: transform ? `translate3d(${transform.x}px, 0, 0)` : undefined,
+        transform: transform
+          ? `translate3d(${transform.x}px, 0, 0)`
+          : undefined,
         transition,
       }}
       className={cn(
-        "relative text-xs font-medium tracking-wider bg-background cursor-grab select-none",
+        "group/head relative text-xs font-medium tracking-wider bg-background cursor-grab select-none",
         column.width,
-        isDragging && "z-30 cursor-grabbing opacity-80 shadow-md"
+        isDragging && "z-30 cursor-grabbing opacity-80 shadow-md",
       )}
     >
-      {column.sortable ? (
-        <button
-          onClick={() => onSort(key)}
-          className="flex items-center gap-1 hover:text-foreground"
-        >
-          {column.label}
-          {sortKey === column.key &&
-            (sortDirection === "asc" ? (
-              <ChevronUp className="size-3" />
-            ) : (
-              <ChevronDown className="size-3" />
-            ))}
-        </button>
-      ) : (
-        column.label
-      )}
+      <div className="flex min-w-0 items-center gap-1">
+        <GripVertical
+          aria-hidden="true"
+          className="-ml-1.5 size-3.5 shrink-0 text-muted-foreground/40 transition-colors group-hover/head:text-muted-foreground"
+        />
+        {column.sortable ? (
+          <button
+            onClick={() => onSort(key)}
+            className="flex items-center gap-1 hover:text-foreground"
+          >
+            {column.label}
+            {sortKey === column.key &&
+              (sortDirection === "asc" ? (
+                <ChevronUp className="size-3" />
+              ) : (
+                <ChevronDown className="size-3" />
+              ))}
+          </button>
+        ) : (
+          <span className="truncate">{column.label}</span>
+        )}
+      </div>
       {onResize && (
         <div
           role="separator"
