@@ -82,7 +82,11 @@ export function ResourceList<T>({
   const activeTabType = useTabsStore(
     (s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.type
   );
-  const tableId = tableIdProp ?? activeTabType ?? title;
+  // Never the (translated) title: a language switch would lose the layout.
+  const tableId =
+    tableIdProp ??
+    activeTabType ??
+    `columns:${columns.map((c) => String(c.key)).join(",")}`;
   const savedPrefs = useTableColumnsStore((s) => s.tables[tableId]);
   const prefs = savedPrefs ?? EMPTY_PREFS;
   const setColumnOrder = useTableColumnsStore((s) => s.setOrder);
@@ -228,6 +232,15 @@ export function ResourceList<T>({
     }
   };
 
+  const handleToggleColumn = (key: string, hidden: boolean) => {
+    setColumnHidden(tableId, key, hidden);
+    // A hidden sort column would keep ordering rows with no visible chevron.
+    if (hidden && sortKey === key) {
+      if (isControlled) onSortChange?.(null, "asc");
+      else setInternalSortKey(null);
+    }
+  };
+
   const hasBulkActions = bulkActions && bulkActions.length > 0;
   const allSelected =
     filteredData.length > 0 &&
@@ -280,7 +293,7 @@ export function ResourceList<T>({
         onStopWatch={onStopWatch}
         onRefresh={onRefresh}
         columnOptions={columnOptions}
-        onToggleColumn={(key, hidden) => setColumnHidden(tableId, key, hidden)}
+        onToggleColumn={handleToggleColumn}
         onResetColumns={savedPrefs ? () => resetColumns(tableId) : undefined}
       />
 

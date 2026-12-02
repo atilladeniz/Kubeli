@@ -268,6 +268,13 @@ export function ResourceTable<T>({
   const setDragCursor = (dragging: boolean) => {
     document.body.classList.toggle("cursor-grabbing", dragging);
   };
+  // Unmounting mid-gesture (e.g. a tab switch) skips the end callbacks.
+  useEffect(
+    () => () => {
+      document.body.classList.remove("cursor-grabbing", "cursor-col-resize");
+    },
+    []
+  );
   const handleColumnDragEnd = ({ active, over }: DragEndEvent) => {
     setDragCursor(false);
     if (over && active.id !== over.id) {

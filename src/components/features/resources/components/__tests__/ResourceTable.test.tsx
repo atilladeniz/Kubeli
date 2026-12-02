@@ -1,5 +1,6 @@
 import { fireEvent, render } from "@testing-library/react";
 import { ResourceTable } from "../ResourceTable";
+import { columnDragCss } from "../SortableColumnHead";
 import type { Column, ContextMenuItemDef } from "../../types";
 
 jest.mock("next-intl", () => ({
@@ -358,7 +359,7 @@ describe("ResourceTable user column widths", () => {
         columns={cols}
         data={makeItems(1)}
         columnWidths={{ name: 200, status: 60 }}
-      />
+      />,
     );
     const cells = dataRows(container)[0].querySelectorAll("td");
     expect(cells[0]).toHaveClass("truncate");
@@ -368,10 +369,17 @@ describe("ResourceTable user column widths", () => {
 });
 
 describe("ResourceTable column resize", () => {
+  // jsdom has no pointer capture.
+  beforeAll(() => {
+    HTMLElement.prototype.setPointerCapture = jest.fn();
+  });
+  afterAll(() => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).setPointerCapture;
+  });
+
   it("keeps saved widths of hidden columns when another column is resized", () => {
     // Regression: the snapshot only covered rendered headers, so a resize
     // dropped the saved width of every hidden column.
-    HTMLElement.prototype.setPointerCapture = jest.fn();
     const onColumnWidthsChange = jest.fn();
     const { container } = render(
       <ResourceTable
@@ -379,10 +387,10 @@ describe("ResourceTable column resize", () => {
         data={makeItems(1)}
         columnWidths={{ name: 200, hiddenCol: 300 }}
         onColumnWidthsChange={onColumnWidthsChange}
-      />
+      />,
     );
     const handle = container.querySelector<HTMLElement>(
-      'th[data-column-key="name"] [role="separator"]'
+      'th[data-column-key="name"] [role="separator"]',
     )!;
     const fire = (type: string, clientX: number) =>
       handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
@@ -391,7 +399,41 @@ describe("ResourceTable column resize", () => {
     fire("pointerup", 40);
 
     expect(onColumnWidthsChange).toHaveBeenCalledWith(
-      expect.objectContaining({ hiddenCol: 300, name: 840, status: 800 })
+      expect.objectContaining({ hiddenCol: 300, name: 840, status: 800 }),
     );
+  });
+});
+
+describe("ResourceTable user widths fallback", () => {
+  it("gives an unsized column a fallback width once widths are saved", () => {
+    // Regression: a column without a saved width (shown again, new in an
+    // update) shared the leftover space with the filler column.
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(1)}
+        columnWidths={{ name: 200 }}
+      />,
+    );
+    const status = container.querySelector<HTMLElement>(
+      'th[data-column-key="status"]',
+    )!;
+    expect(status.style.width).toBe("150px");
+  });
+});
+
+describe("columnDragCss", () => {
+  it("never targets the virtualizer spacer rows", () => {
+    // Regression: tr > :nth-child(1) matched the aria-hidden spacer cell,
+    // putting will-change and a background on a huge invisible cell.
+    for (const dragging of [true, false]) {
+      const css = columnDragCss("s", 1, 10, undefined, dragging);
+      const selectors = css
+        .match(/[^{}]+(?=\{)/g)!
+        .filter((sel) => sel.includes("tbody") || !sel.includes("thead"));
+      selectors.forEach((sel) =>
+        expect(sel).toContain("tr:not([aria-hidden])"),
+      );
+    }
   });
 });

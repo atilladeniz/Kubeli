@@ -198,7 +198,7 @@ export function SortableColumnHead<T>({
   );
 }
 
-function columnDragCss(
+export function columnDragCss(
   scope: string,
   cellIndex: number,
   x: number,

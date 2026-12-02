@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { ResourceList } from "../ResourceList";
 import type { Column } from "../types";
 import { useTableColumnsStore } from "@/lib/stores/table-columns-store";
@@ -20,8 +20,12 @@ jest.mock("@/lib/stores/tabs-store", () => ({
     }),
 }));
 
+let mockHeaderProps: Record<string, unknown> = {};
 jest.mock("../components/ResourceListHeader", () => ({
-  ResourceListHeader: () => null,
+  ResourceListHeader: (props: Record<string, unknown>) => {
+    mockHeaderProps = props;
+    return null;
+  },
 }));
 
 jest.mock("../components/ResourceTable", () => {
@@ -224,5 +228,33 @@ describe("ResourceList column layout", () => {
     const rows = screen.getAllByTestId("row");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("uid-a");
+  });
+});
+
+describe("ResourceList hiding the sort column", () => {
+  afterEach(() => useTableColumnsStore.setState({ tables: {} }));
+
+  it("clears a controlled sort when its column is hidden", () => {
+    // Regression: rows stayed sorted by a column with no visible header.
+    const onSortChange = jest.fn();
+    render(
+      <ResourceList
+        title="Pods"
+        data={items}
+        columns={columnsWithAccessor}
+        isLoading={false}
+        error={null}
+        onRefresh={jest.fn()}
+        getRowKey={(item) => item.uid}
+        sortKey="labels"
+        sortDirection="desc"
+        onSortChange={onSortChange}
+      />
+    );
+    const toggle = mockHeaderProps.onToggleColumn as (k: string, h: boolean) => void;
+    act(() => toggle("name", true));
+    expect(onSortChange).not.toHaveBeenCalled();
+    act(() => toggle("labels", true));
+    expect(onSortChange).toHaveBeenCalledWith(null, "asc");
   });
 });
