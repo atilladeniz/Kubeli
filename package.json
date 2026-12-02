@@ -1,6 +1,6 @@
 {
   "name": "kubeli",
-  "version": "0.3.91",
+  "version": "0.3.92",
   "private": true,
   "scripts": {
     "dev": "vite",

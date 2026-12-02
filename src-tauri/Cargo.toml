@@ -1,6 +1,6 @@
 [package]
 name = "kubeli"
-version = "0.3.91"
+version = "0.3.92"
 description = "Kubeli - Modern Kubernetes Management Desktop Application"
 authors = ["Kubeli Team"]
 edition = "2021"

@@ -4,6 +4,12 @@ title: Changelog
 # `make release` prepends new entries here automatically.
 ---
 
+## v0.3.92 <span class="text-sm font-normal text-neutral-400 ml-2">2026-12-02</span>
+
+- Added the option to reorder, hide and resize columns in resource tables
+- Fixed RustSec security advisories in Rust dependencies and removed outdated advisory ignores
+- Updated dependencies with the December 2026 Dependabot batch and updated cross-spawn and ws in the lockfile
+
 ## v0.3.91 <span class="text-sm font-normal text-neutral-400 ml-2">2026-11-21</span>
 
 - Added model, effort and context controls to the AI chat composer
