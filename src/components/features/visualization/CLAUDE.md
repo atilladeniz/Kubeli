@@ -1,35 +1,36 @@
 # Resource Diagram (React Flow)
 
-Visual resource diagram showing Kubernetes resources as nested sub-flows.
+Visual resource diagram & tracing for Kubernetes resources within a selected namespace (defaults to `default`).
 
 ## Architecture
 
 ```
-Namespace (GroupNode)
-  └── Deployment (GroupNode)
-        └── Pod (ResourceNode)
+Ingress (ResourceNode) ──routes──▶ Service (ResourceNode) ──selects──▶ Pod (ResourceNode)
+                                                                            ▲
+                                                                Deployment (GroupNode)
 ```
 
 ## Key Files
 
 | File | Description |
 |------|-------------|
-| `src/components/features/visualization/ResourceDiagram.tsx` | Main diagram component |
-| `src/components/features/visualization/useDiagramLayout.ts` | Node conversion + layout orchestration (topology signature skips relayout when unchanged) |
-| `src/components/features/visualization/nodes/GroupNode.tsx` | Namespace/Deployment container node |
-| `src/components/features/visualization/nodes/ResourceNode.tsx` | Pod/resource node |
-| `src/lib/workers/layout-worker.ts` | ELK.js layout calculation (real Web Worker) |
+| `src/components/features/visualization/ResourceDiagram.tsx` | Main diagram component (click node to trace, click pane/Esc to clear) |
+| `src/components/features/visualization/useDiagramLayout.ts` | Namespace resolution, node/edge conversion, trace computation, layout orchestration |
+| `src/components/features/visualization/DiagramToolbar.tsx` | Namespace selector (defaults to `default`), search, refresh, active trace badge |
+| `src/components/features/visualization/nodes/GroupNode.tsx` | Deployment/Namespace container node |
+| `src/components/features/visualization/nodes/ResourceNode.tsx` | Ingress/Service/Pod card node |
+| `src/lib/workers/layout-worker.ts` | ELK.js layout calculation (partitioned left-to-right tracing + compound groups) |
 | `src/lib/hooks/useLayout.ts` | Layout hook wrapping the worker (token-guarded requests) |
-| `src/lib/stores/diagram-store.ts` | Diagram state (Zustand) |
+| `src/lib/stores/diagram-store.ts` | Diagram state, `resolveDefaultDiagramNamespace`, `computeTraceGraph` |
 
 ## Design Decisions
 
-1. **No Edges**: Visual grouping via React Flow sub-flows (nested nodes) instead of edge connections
-2. **Labeled Group Nodes**: GroupNode uses "Labeled Group Node" style with label in top-left corner
-3. **No Resize**: Group nodes are not resizable - sizes calculated by ELK layout
-4. **No Automatic fitView**: Prevents jarring zoom animations on navigation/refresh
-5. **Cached translateExtent**: Panning limits cached to prevent viewport jumps during refresh
-6. **Position Validation**: Nodes only shown after layout calculation with valid positions
+1. **Single-Namespace Selector**: Toolbar has an independent namespace dropdown defaulting to `default` (or the first available namespace) so large clusters stay readable
+2. **Tracing Edges + Sub-flows**: `Ingress -> Service -> Pod` connected by `smoothstep` edges while Pods remain grouped inside `Deployment` sub-flows
+3. **Click-to-Trace**: Clicking a node highlights its directional upstream & downstream path (`computeTraceGraph`) and dims unrelated nodes/edges
+4. **No Resize**: Group nodes are not resizable - sizes calculated by ELK layout
+5. **No Automatic fitView**: Prevents jarring zoom animations on navigation/refresh
+6. **Cached translateExtent**: Panning limits cached to prevent viewport jumps during refresh
 
 ## Viewport Behavior
 

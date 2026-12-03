@@ -240,37 +240,116 @@ const mockPods: PodInfo[] = mockPodDefs.map((d) => ({
   tolerations: [],
 }));
 
-function buildMockGraph() {
+function buildMockGraph(namespaces?: string[]) {
+  const activeNamespaces =
+    namespaces && namespaces.length > 0 ? namespaces : ["kubeli-demo"];
+  const isMulti = activeNamespaces.length > 1;
   const g = (
     id: string,
     name: string,
     node_type: string,
+    namespace: string | null,
     parent_id: string | null,
     is_group: boolean,
-    child_count: number | null = null
+    child_count: number | null = null,
+    subtitle: string | null = null
   ) => ({
     id,
     uid: id,
     name,
-    namespace: "kubeli-demo",
+    namespace,
     node_type,
-    status: "healthy",
+    status: node_type === "external" ? "unknown" : "healthy",
     labels: {},
     parent_id,
-    ready_status: is_group ? null : "1/1",
-    replicas: null,
+    ready_status: is_group || node_type === "external" ? null : "1/1",
+    replicas: node_type === "deployment" ? "2/2" : null,
+    subtitle,
     is_group,
     child_count,
   });
 
-  const nodes = [g("ns-demo", "kubeli-demo", "namespace", null, true, 3)];
-  for (const dep of ["demo-web", "demo-api", "demo-frontend"]) {
-    nodes.push(g(`deploy-${dep}`, dep, "deployment", "ns-demo", true, 2));
-    for (let i = 0; i < 2; i++) {
-      nodes.push(g(`pod-${dep}-${i}`, `${dep}-pod-${i}`, "pod", `deploy-${dep}`, false));
+  const nodes: ReturnType<typeof g>[] = [];
+  const edges: Array<{
+    id: string;
+    source: string;
+    target: string;
+    edge_type: string;
+    label: string | null;
+  }> = [];
+
+  for (const ns of activeNamespaces) {
+    const nsId = isMulti ? `ns-${ns}` : null;
+    if (nsId) {
+      nodes.push(g(nsId, ns, "namespace", null, null, true, 4));
+    }
+    if (ns === "auth") {
+      const authSvcId = `svc-${ns}-auth-svc`;
+      const authDeployId = `deploy-${ns}-auth`;
+      const authPodId = `pod-${ns}-auth-0`;
+      nodes.push(g(authSvcId, "auth-svc", "service", ns, nsId, false, null, "ClusterIP :8080"));
+      nodes.push(g(authDeployId, "auth", "deployment", ns, nsId, true, 1));
+      nodes.push(g(authPodId, "auth-pod-0", "pod", ns, authDeployId, false));
+      edges.push({
+        id: `edge-${authSvcId}-${authPodId}`,
+        source: authSvcId,
+        target: authPodId,
+        edge_type: "selects",
+        label: "selects",
+      });
+      continue;
+    }
+
+    const ingId = `ing-${ns}-gateway`;
+    nodes.push(g(ingId, "demo-gateway", "ingress", ns, nsId, false, null, "demo.kubeli.local"));
+
+    for (const dep of ["demo-web", "demo-api", "demo-frontend"]) {
+      const svcId = `svc-${ns}-${dep}`;
+      const deployId = `deploy-${ns}-${dep}`;
+      nodes.push(g(svcId, dep, "service", ns, nsId, false, null, "ClusterIP :80"));
+      edges.push({
+        id: `edge-ing-${svcId}`,
+        source: ingId,
+        target: svcId,
+        edge_type: "routes",
+        label: `/${dep.replace("demo-", "")}`,
+      });
+      nodes.push(g(deployId, dep, "deployment", ns, nsId, true, 2));
+      for (let i = 0; i < 2; i++) {
+        const podId = `pod-${ns}-${dep}-${i}`;
+        nodes.push(g(podId, `${dep}-pod-${i}`, "pod", ns, deployId, false));
+        edges.push({
+          id: `edge-${svcId}-${podId}`,
+          source: svcId,
+          target: podId,
+          edge_type: "selects",
+          label: "selects",
+        });
+      }
+    }
+
+    // Cross-namespace connection from demo-api pod to "auth" namespace
+    const apiPodId = `pod-${ns}-demo-api-0`;
+    if (activeNamespaces.includes("auth")) {
+      edges.push({
+        id: `edge-${apiPodId}-to-svc-auth-auth-svc`,
+        source: apiPodId,
+        target: "svc-auth-auth-svc",
+        edge_type: "cross_namespace",
+        label: "→ auth",
+      });
+    } else {
+      nodes.push(g("ext-auth-auth-svc", "auth-svc", "external", "auth", null, false, null, "ns: auth"));
+      edges.push({
+        id: `edge-${apiPodId}-to-ext-auth-auth-svc`,
+        source: apiPodId,
+        target: "ext-auth-auth-svc",
+        edge_type: "cross_namespace",
+        label: "→ auth",
+      });
     }
   }
-  return { nodes, edges: [], errors: [] };
+  return { nodes, edges, errors: [] };
 }
 
 export function mockInvoke(command: string, payload?: Record<string, unknown>) {
@@ -304,7 +383,7 @@ export function mockInvoke(command: string, payload?: Record<string, unknown>) {
     case "list_nodes":
       return Promise.resolve(mockNodes);
     case "generate_resource_graph":
-      return Promise.resolve(buildMockGraph());
+      return Promise.resolve(buildMockGraph(payload?.namespaces as string[] | undefined));
     case "restart_app":
       return Promise.resolve();
     case "restart_deployment":

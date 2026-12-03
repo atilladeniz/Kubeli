@@ -1,13 +1,15 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-/** Per-table column layout chosen by the user. Keys are column keys. */
+/** Per-table column layout & pagination chosen by the user. */
 export interface ColumnPrefs {
   order: string[];
   hidden: string[];
   widths: Record<string, number>;
+  pageSize?: number;
 }
 
+export const DEFAULT_PAGE_SIZE = 50;
 export const EMPTY_PREFS: ColumnPrefs = { order: [], hidden: [], widths: {} };
 export const MIN_COLUMN_WIDTH = 48;
 
@@ -17,6 +19,7 @@ interface TableColumnsState {
   setHidden: (tableId: string, key: string, hidden: boolean) => void;
   /** Replace the table's widths; a resize freezes every column, not just one. */
   setWidths: (tableId: string, widths: Record<string, number>) => void;
+  setPageSize: (tableId: string, pageSize: number) => void;
   reset: (tableId: string) => void;
 }
 
@@ -106,6 +109,8 @@ export const useTableColumnsStore = create<TableColumnsState>()(
             ),
           }))
         ),
+      setPageSize: (tableId, pageSize) =>
+        set((s) => update(s, tableId, () => ({ pageSize }))),
       reset: (tableId) =>
         set((s) => {
           const tables = { ...s.tables };

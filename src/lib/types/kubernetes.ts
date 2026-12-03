@@ -543,12 +543,18 @@ export interface ClusterMemorySummary {
   percentage: number;
 }
 
-// Graph visualization types (simplified: only core workload hierarchy)
-export type GraphNodeType = "namespace" | "deployment" | "pod";
+// Graph visualization types (Ingress -> Service -> Deployment -> Pod + Cross-NS tracing)
+export type GraphNodeType =
+  | "namespace"
+  | "ingress"
+  | "service"
+  | "deployment"
+  | "pod"
+  | "external";
 
 export type GraphNodeStatus = "healthy" | "warning" | "error" | "unknown";
 
-export type GraphEdgeType = "owns" | "contains";
+export type GraphEdgeType = "owns" | "contains" | "routes" | "selects" | "cross_namespace";
 
 export interface GraphNode {
   id: string;
@@ -557,10 +563,11 @@ export interface GraphNode {
   namespace: string | null;
   node_type: GraphNodeType;
   status: GraphNodeStatus;
-  labels: Record<string, string>;
+  labels?: Record<string, string>;
   parent_id: string | null;
   ready_status: string | null;
   replicas: string | null;
+  subtitle?: string | null;
   // Sub-flow properties
   is_group: boolean;
   child_count: number | null;

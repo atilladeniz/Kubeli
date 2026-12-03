@@ -901,12 +901,20 @@
     "horizontal": "Horizontal",
     "vertical": "Vertikal",
     "searchResources": "Ressourcen suchen...",
+    "selectNamespace": "Namespace auswählen",
+    "searchNamespaces": "Namespaces suchen...",
+    "noNamespacesFound": "Keine Namespaces gefunden",
+    "tracing": "Trace: {name} ({count})",
+    "clearTrace": "Trace zurücksetzen",
+    "clickToTrace": "Knoten anklicken, um Verbindungen zu verfolgen",
+    "clickToLoadNs": "Klicken, um {namespace} hinzuzufügen",
+    "removeNamespace": "{namespace} entfernen",
     "nodes": "{count} Knoten",
     "edges": "{count} Kanten",
     "healthy": "Gesund",
     "warning": "Warnung",
     "error": "Fehler",
-    "hierarchy": "Namespace → Deployment → Pod"
+    "hierarchy": "Ingress → Service → Deployment → Pod"
   },
   "errors": {
     "connectionFailed": "Verbindung fehlgeschlagen",
@@ -1118,7 +1126,13 @@
     "resetColumns": "Layout zurücksetzen",
     "resizeColumn": "Ziehen zum Anpassen, Doppelklick passt an den Inhalt an",
     "columnsHint": "Spaltenköpfe ziehen zum Verschieben",
-    "columnsCustomized": "Spalten (angepasst)"
+    "columnsCustomized": "Spalten (angepasst)",
+    "showingRange": "{start}–{end} von {total}",
+    "rowsPerPage": "Zeilen",
+    "firstPage": "Erste Seite",
+    "previousPage": "Vorherige Seite",
+    "nextPage": "Nächste Seite",
+    "lastPage": "Letzte Seite"
   },
   "resourceDetail": {
     "overview": "Übersicht",
