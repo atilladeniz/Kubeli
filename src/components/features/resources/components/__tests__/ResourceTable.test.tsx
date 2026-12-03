@@ -622,3 +622,52 @@ describe("ResourceTable double-click matches the default width", () => {
     expect(onColumnWidthsChange).not.toHaveBeenCalled();
   });
 });
+
+describe("ResourceTable pinned actions column", () => {
+  it("pins opaque View Details and Logs icon buttons to the right edge", () => {
+    const onViewDetails = jest.fn();
+    const onViewLogs = jest.fn();
+    const items = makeItems(2);
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={items}
+        onViewDetails={onViewDetails}
+        onViewLogs={onViewLogs}
+      />
+    );
+
+    const headerCell = container.querySelector(
+      'th[data-pinned-actions="true"]'
+    );
+    const bodyCells = container.querySelectorAll(
+      'td[data-pinned-actions="true"]'
+    );
+
+    expect(headerCell).not.toBeNull();
+    expect(headerCell?.className).toContain("sticky");
+    expect(headerCell?.className).toContain("right-0");
+    expect(headerCell?.className).toContain("pinned-actions-cell");
+    expect(bodyCells).toHaveLength(2);
+    bodyCells.forEach((cell) => {
+      expect(cell.className).toContain("sticky");
+      expect(cell.className).toContain("right-0");
+      expect(cell.className).toContain("pinned-actions-cell");
+    });
+
+    const detailButtons = container.querySelectorAll(
+      'button[aria-label="common.viewDetails"]'
+    );
+    const logButtons = container.querySelectorAll(
+      'button[aria-label="logs.viewLogs"]'
+    );
+    expect(detailButtons).toHaveLength(2);
+    expect(logButtons).toHaveLength(2);
+
+    fireEvent.click(detailButtons[0]);
+    expect(onViewDetails).toHaveBeenCalledWith(items[0]);
+
+    fireEvent.click(logButtons[1]);
+    expect(onViewLogs).toHaveBeenCalledWith(items[1]);
+  });
+});

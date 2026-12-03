@@ -57,4 +57,50 @@ describe("calculateLayout", () => {
     expect(pod1.y).toBeGreaterThanOrEqual(50);
     expect(pod1).not.toEqual(pod2);
   });
+
+  it("lays out single-namespace tracing graph left-to-right (ingress -> service -> deployment -> pod)", async () => {
+    const nodes = [
+      node("ing-1", "ingress", null),
+      node("svc-1", "service", null),
+      node("deploy-1", "deployment", null, true),
+      node("pod-1", "pod", "deploy-1"),
+      node("pod-2", "pod", "deploy-1"),
+    ];
+    const edges = [
+      { id: "e1", source: "ing-1", target: "svc-1", edge_type: "routes" as const, label: "/" },
+      { id: "e2", source: "svc-1", target: "pod-1", edge_type: "selects" as const, label: "selects" },
+      { id: "e3", source: "svc-1", target: "pod-2", edge_type: "selects" as const, label: "selects" },
+    ];
+
+    const { positions, sizes } = await calculateLayout(nodes, edges);
+
+    const ingPos = positions.get("ing-1")!;
+    const svcPos = positions.get("svc-1")!;
+    const deployPos = positions.get("deploy-1")!;
+    const pod1Pos = positions.get("pod-1")!;
+
+    expect(ingPos.x).toBeLessThan(svcPos.x);
+    expect(svcPos.x).toBeLessThan(deployPos.x);
+    expect(sizes.get("deploy-1")!.width).toBeGreaterThanOrEqual(220);
+    expect(pod1Pos.x).toBeGreaterThanOrEqual(16);
+    expect(pod1Pos.y).toBeGreaterThanOrEqual(48);
+  });
+
+  it("places inbound external nodes on the left and outbound external nodes on the right", async () => {
+    const nodes = [
+      node("ext-in", "external", null),
+      node("svc-1", "service", null),
+      node("pod-1", "pod", null),
+      node("ext-out", "external", null),
+    ];
+    const edges = [
+      { id: "e1", source: "ext-in", target: "svc-1", edge_type: "cross_namespace" as const, label: "from gw" },
+      { id: "e2", source: "svc-1", target: "pod-1", edge_type: "selects" as const, label: "selects" },
+      { id: "e3", source: "pod-1", target: "ext-out", edge_type: "cross_namespace" as const, label: "→ auth" },
+    ];
+
+    const { positions } = await calculateLayout(nodes, edges);
+    expect(positions.get("ext-in")!.x).toBeLessThan(positions.get("svc-1")!.x);
+    expect(positions.get("pod-1")!.x).toBeLessThan(positions.get("ext-out")!.x);
+  });
 });

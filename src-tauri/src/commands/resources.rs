@@ -38,6 +38,38 @@ use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{command, State};
 
+const DEFAULT_LIST_PAGE_SIZE: u32 = 500;
+
+/// Paginate Kubernetes list queries in 500-item chunks when no explicit `limit`
+/// is supplied, preventing oversized API responses on large clusters.
+async fn list_items_paginated<K>(
+    api: &Api<K>,
+    base_params: &ListParams,
+) -> Result<Vec<K>, kube::Error>
+where
+    K: kube::Resource + Clone + serde::de::DeserializeOwned + std::fmt::Debug,
+{
+    if base_params.limit.is_some() {
+        return Ok(api.list(base_params).await?.items);
+    }
+
+    let mut items = Vec::new();
+    let mut continue_token: Option<String> = None;
+    loop {
+        let mut params = base_params.clone().limit(DEFAULT_LIST_PAGE_SIZE);
+        if let Some(token) = &continue_token {
+            params = params.continue_token(token);
+        }
+        let list = api.list(&params).await?;
+        continue_token = list.metadata.continue_.clone().filter(|t| !t.is_empty());
+        items.extend(list.items);
+        if continue_token.is_none() {
+            break;
+        }
+    }
+    Ok(items)
+}
+
 // Helper function to convert BTreeMap to HashMap
 fn btree_to_hashmap(
     btree: Option<std::collections::BTreeMap<String, String>>,
@@ -614,10 +646,9 @@ pub async fn list_pods(
         Api::all(client)
     };
 
-    let pod_list = pods.list(&list_params).await?;
+    let pod_list = list_items_paginated(&pods, &list_params).await?;
 
     let pod_infos: Vec<PodInfo> = pod_list
-        .items
         .into_iter()
         .map(|pod| {
             let metadata = pod.metadata;
@@ -724,10 +755,9 @@ pub async fn list_deployments(
         Api::all(client)
     };
 
-    let deployment_list = deployments.list(&list_params).await?;
+    let deployment_list = list_items_paginated(&deployments, &list_params).await?;
 
     let deployment_infos: Vec<DeploymentInfo> = deployment_list
-        .items
         .into_iter()
         .map(deployment_to_info)
         .collect();
@@ -804,13 +834,9 @@ pub async fn list_services(
         Api::all(client)
     };
 
-    let service_list = services.list(&list_params).await?;
+    let service_list = list_items_paginated(&services, &list_params).await?;
 
-    let service_infos: Vec<ServiceInfo> = service_list
-        .items
-        .into_iter()
-        .map(service_to_info)
-        .collect();
+    let service_infos: Vec<ServiceInfo> = service_list.into_iter().map(service_to_info).collect();
 
     tracing::info!("Listed {} services", service_infos.len());
     Ok(service_infos)
@@ -838,10 +864,9 @@ pub async fn list_configmaps(
         Api::all(client)
     };
 
-    let configmap_list = configmaps.list(&list_params).await?;
+    let configmap_list = list_items_paginated(&configmaps, &list_params).await?;
 
     let configmap_infos: Vec<ConfigMapInfo> = configmap_list
-        .items
         .into_iter()
         .map(|cm| {
             let metadata = cm.metadata;
@@ -887,10 +912,9 @@ pub async fn list_secrets(
         Api::all(client)
     };
 
-    let secret_list = secrets.list(&list_params).await?;
+    let secret_list = list_items_paginated(&secrets, &list_params).await?;
 
     let secret_infos: Vec<SecretInfo> = secret_list
-        .items
         .into_iter()
         .map(|secret| {
             let metadata = secret.metadata;
@@ -923,14 +947,14 @@ pub async fn list_nodes(state: State<'_, AppState>) -> Result<Vec<NodeInfo>, Kub
     let nodes: Api<Node> = Api::all(client.clone());
     let list_params = ListParams::default();
 
-    let node_list = nodes.list(&list_params).await?;
+    let node_list = list_items_paginated(&nodes, &list_params).await?;
 
     // One pod list for every node: the alternative is a request per node.
     // A pod list the user may not read (RBAC) must not fail the node list,
     // so the columns stay empty instead.
     let pod_api: Api<Pod> = Api::all(client);
-    let allocations = match pod_api.list(&ListParams::default()).await {
-        Ok(pods) => allocations_by_node(&pods.items),
+    let allocations = match list_items_paginated(&pod_api, &ListParams::default()).await {
+        Ok(pods) => allocations_by_node(&pods),
         Err(e) => {
             tracing::warn!("Node allocation unavailable, listing pods failed: {e}");
             HashMap::new()
@@ -938,7 +962,6 @@ pub async fn list_nodes(state: State<'_, AppState>) -> Result<Vec<NodeInfo>, Kub
     };
 
     let node_infos: Vec<NodeInfo> = node_list
-        .items
         .into_iter()
         .map(|node| {
             let metadata = node.metadata;
@@ -1832,9 +1855,8 @@ pub async fn list_custom_resources(
         Api::all_with(client, &ar)
     };
 
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
     let infos: Vec<CustomResourceInfo> = list
-        .items
         .into_iter()
         .map(|resource| CustomResourceInfo {
             name: resource.metadata.name.clone().unwrap_or_default(),
@@ -2158,10 +2180,9 @@ pub async fn list_namespaces(
     let client = state.k8s.get_client().await?;
 
     let namespaces: Api<Namespace> = Api::all(client);
-    let list = namespaces.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&namespaces, &ListParams::default()).await?;
 
     let result: Vec<NamespaceInfo> = list
-        .items
         .into_iter()
         .map(|ns| {
             let status = ns
@@ -2290,10 +2311,9 @@ pub async fn list_events(
         Api::all(client)
     };
 
-    let event_list = events.list(&list_params).await?;
+    let event_list = list_items_paginated(&events, &list_params).await?;
 
     let event_infos: Vec<EventInfo> = event_list
-        .items
         .into_iter()
         .map(|event| {
             let metadata = event.metadata;
@@ -2364,10 +2384,9 @@ pub async fn list_leases(
         Api::all(client)
     };
 
-    let lease_list = leases.list(&list_params).await?;
+    let lease_list = list_items_paginated(&leases, &list_params).await?;
 
     let lease_infos: Vec<LeaseInfo> = lease_list
-        .items
         .into_iter()
         .map(|lease| {
             let metadata = lease.metadata;
@@ -2463,9 +2482,9 @@ pub async fn list_replicasets(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
-    let infos: Vec<ReplicaSetInfo> = list.items.into_iter().map(replicaset_to_info).collect();
+    let infos: Vec<ReplicaSetInfo> = list.into_iter().map(replicaset_to_info).collect();
 
     tracing::info!("Listed {} replicasets", infos.len());
     Ok(infos)
@@ -2548,9 +2567,9 @@ pub async fn list_daemonsets(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
-    let infos: Vec<DaemonSetInfo> = list.items.into_iter().map(daemonset_to_info).collect();
+    let infos: Vec<DaemonSetInfo> = list.into_iter().map(daemonset_to_info).collect();
 
     tracing::info!("Listed {} daemonsets", infos.len());
     Ok(infos)
@@ -2623,9 +2642,9 @@ pub async fn list_statefulsets(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
-    let infos: Vec<StatefulSetInfo> = list.items.into_iter().map(statefulset_to_info).collect();
+    let infos: Vec<StatefulSetInfo> = list.into_iter().map(statefulset_to_info).collect();
 
     tracing::info!("Listed {} statefulsets", infos.len());
     Ok(infos)
@@ -2680,10 +2699,9 @@ pub async fn list_jobs(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<JobInfo> = list
-        .items
         .into_iter()
         .map(|job| {
             let metadata = job.metadata;
@@ -2789,10 +2807,9 @@ pub async fn list_cronjobs(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<CronJobInfo> = list
-        .items
         .into_iter()
         .map(|cj| {
             let metadata = cj.metadata;
@@ -2892,10 +2909,9 @@ pub async fn list_ingresses(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<IngressInfo> = list
-        .items
         .into_iter()
         .map(|ingress| {
             let metadata = ingress.metadata;
@@ -3068,10 +3084,9 @@ pub async fn list_endpoint_slices(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<EndpointSliceInfo> = list
-        .items
         .into_iter()
         .map(|es| {
             let metadata = es.metadata;
@@ -3226,10 +3241,9 @@ pub async fn list_network_policies(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<NetworkPolicyInfo> = list
-        .items
         .into_iter()
         .map(|np| {
             let metadata = np.metadata;
@@ -3334,10 +3348,9 @@ pub async fn list_ingress_classes(
 
     let api: Api<IngressClass> = Api::all(client);
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<IngressClassInfo> = list
-        .items
         .into_iter()
         .map(|ic| {
             let metadata = ic.metadata;
@@ -3500,10 +3513,9 @@ pub async fn list_hpas(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<HPAInfo> = list
-        .items
         .into_iter()
         .map(|hpa| {
             let metadata = hpa.metadata;
@@ -3609,10 +3621,9 @@ pub async fn list_limit_ranges(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<LimitRangeInfo> = list
-        .items
         .into_iter()
         .map(|lr| {
             let metadata = lr.metadata;
@@ -3683,10 +3694,9 @@ pub async fn list_resource_quotas(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<ResourceQuotaInfo> = list
-        .items
         .into_iter()
         .map(|rq| {
             let metadata = rq.metadata;
@@ -3750,10 +3760,9 @@ pub async fn list_pdbs(
         Api::all(client)
     };
 
-    let list = api.list(&list_params).await?;
+    let list = list_items_paginated(&api, &list_params).await?;
 
     let infos: Vec<PDBInfo> = list
-        .items
         .into_iter()
         .map(|pdb| {
             let metadata = pdb.metadata;
@@ -3836,10 +3845,9 @@ pub async fn list_persistent_volumes(
     let client = state.k8s.get_client().await?;
 
     let api: Api<PersistentVolume> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<PVInfo> = list
-        .items
         .into_iter()
         .map(|pv| {
             let metadata = pv.metadata;
@@ -3911,10 +3919,9 @@ pub async fn list_persistent_volume_claims(
         _ => Api::all(client.clone()),
     };
 
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<PVCInfo> = list
-        .items
         .into_iter()
         .map(|pvc| {
             let metadata = pvc.metadata;
@@ -3979,10 +3986,9 @@ pub async fn list_storage_classes(
     let client = state.k8s.get_client().await?;
 
     let api: Api<StorageClass> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<StorageClassInfo> = list
-        .items
         .into_iter()
         .map(|sc| {
             let metadata = sc.metadata;
@@ -4044,10 +4050,9 @@ pub async fn list_csi_drivers(
     let client = state.k8s.get_client().await?;
 
     let api: Api<CSIDriver> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<CSIDriverInfo> = list
-        .items
         .into_iter()
         .map(|driver| {
             let metadata = driver.metadata;
@@ -4105,10 +4110,9 @@ pub async fn list_csi_nodes(state: State<'_, AppState>) -> Result<Vec<CSINodeInf
     let client = state.k8s.get_client().await?;
 
     let api: Api<CSINode> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<CSINodeInfo> = list
-        .items
         .into_iter()
         .map(|node| {
             let metadata = node.metadata;
@@ -4164,10 +4168,9 @@ pub async fn list_volume_attachments(
     let client = state.k8s.get_client().await?;
 
     let api: Api<VolumeAttachment> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<VolumeAttachmentInfo> = list
-        .items
         .into_iter()
         .map(|va| {
             let metadata = va.metadata;
@@ -4243,10 +4246,9 @@ pub async fn list_service_accounts(
         _ => Api::all(client.clone()),
     };
 
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<ServiceAccountInfo> = list
-        .items
         .into_iter()
         .map(|sa| {
             let metadata = sa.metadata;
@@ -4318,10 +4320,9 @@ pub async fn list_roles(
         _ => Api::all(client.clone()),
     };
 
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<RoleInfo> = list
-        .items
         .into_iter()
         .map(|role| {
             let metadata = role.metadata;
@@ -4394,10 +4395,9 @@ pub async fn list_role_bindings(
         _ => Api::all(client.clone()),
     };
 
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<RoleBindingInfo> = list
-        .items
         .into_iter()
         .map(|rb| {
             let metadata = rb.metadata;
@@ -4456,10 +4456,9 @@ pub async fn list_cluster_roles(
     let client = state.k8s.get_client().await?;
 
     let api: Api<ClusterRole> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<ClusterRoleInfo> = list
-        .items
         .into_iter()
         .map(|cr| {
             let metadata = cr.metadata;
@@ -4532,10 +4531,9 @@ pub async fn list_cluster_role_bindings(
     let client = state.k8s.get_client().await?;
 
     let api: Api<ClusterRoleBinding> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<ClusterRoleBindingInfo> = list
-        .items
         .into_iter()
         .map(|crb| {
             let metadata = crb.metadata;
@@ -4606,10 +4604,9 @@ pub async fn list_crds(state: State<'_, AppState>) -> Result<Vec<CRDInfo>, Kubel
     let client = state.k8s.get_client().await?;
 
     let api: Api<CustomResourceDefinition> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<CRDInfo> = list
-        .items
         .into_iter()
         .map(|crd| {
             let metadata = crd.metadata;
@@ -4684,10 +4681,9 @@ pub async fn list_priority_classes(
     let client = state.k8s.get_client().await?;
 
     let api: Api<PriorityClass> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<PriorityClassInfo> = list
-        .items
         .into_iter()
         .map(|pc| {
             let metadata = pc.metadata;
@@ -4732,10 +4728,9 @@ pub async fn list_runtime_classes(
     let client = state.k8s.get_client().await?;
 
     let api: Api<RuntimeClass> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<RuntimeClassInfo> = list
-        .items
         .into_iter()
         .map(|rc| {
             let metadata = rc.metadata;
@@ -4816,10 +4811,9 @@ pub async fn list_mutating_webhooks(
     let client = state.k8s.get_client().await?;
 
     let api: Api<MutatingWebhookConfiguration> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<MutatingWebhookInfo> = list
-        .items
         .into_iter()
         .map(|mwc| {
             let metadata = mwc.metadata;
@@ -5030,16 +5024,16 @@ pub async fn list_validating_admission_policies(
     let client = state.k8s.get_client().await?;
 
     let api: Api<ValidatingAdmissionPolicy> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     // One binding list for all policies: the count per policy is what makes an
     // unbound policy (which does nothing) visible at a glance. A binding list
     // the user may not read leaves the counts at zero rather than failing.
     let bindings_api: Api<ValidatingAdmissionPolicyBinding> = Api::all(client);
     let mut bindings_per_policy: HashMap<String, usize> = HashMap::new();
-    match bindings_api.list(&ListParams::default()).await {
+    match list_items_paginated(&bindings_api, &ListParams::default()).await {
         Ok(bindings) => {
-            for binding in bindings.items {
+            for binding in bindings {
                 if let Some(policy) = binding.spec.and_then(|s| s.policy_name) {
                     *bindings_per_policy.entry(policy).or_insert(0) += 1;
                 }
@@ -5049,7 +5043,6 @@ pub async fn list_validating_admission_policies(
     }
 
     let infos: Vec<ValidatingAdmissionPolicyInfo> = list
-        .items
         .into_iter()
         .map(|policy| {
             let metadata = policy.metadata;
@@ -5128,10 +5121,9 @@ pub async fn list_validating_admission_policy_bindings(
     let client = state.k8s.get_client().await?;
 
     let api: Api<ValidatingAdmissionPolicyBinding> = Api::all(client);
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<ValidatingAdmissionPolicyBindingInfo> = list
-        .items
         .into_iter()
         .map(|binding| {
             let metadata = binding.metadata;
@@ -5203,10 +5195,9 @@ pub async fn list_validating_webhooks(
     let client = state.k8s.get_client().await?;
 
     let api: Api<ValidatingWebhookConfiguration> = Api::all(client.clone());
-    let list = api.list(&ListParams::default()).await?;
+    let list = list_items_paginated(&api, &ListParams::default()).await?;
 
     let infos: Vec<ValidatingWebhookInfo> = list
-        .items
         .into_iter()
         .map(|vwc| {
             let metadata = vwc.metadata;

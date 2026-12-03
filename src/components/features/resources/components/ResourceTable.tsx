@@ -44,9 +44,10 @@ import {
 } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
 import { getNamespaceColor } from "@/lib/utils/colors";
+import { Eye, FileText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Column, ContextMenuItemDef, SortDirection } from "../types";
-import { ResourceActionsMenu } from "./ResourceActionsMenu";
 import {
   SortableColumnHead,
   measureClassWidth,
@@ -86,6 +87,9 @@ interface ResourceTableProps<T> {
   getRowClassName?: (item: T) => string;
   getRowNamespace?: (item: T) => string;
   onRowClick?: (item: T) => void;
+  onViewDetails?: (item: T) => void;
+  onViewLogs?: (item: T) => void;
+  canViewLogs?: (item: T) => boolean;
   contextMenuItems?: (item: T) => ContextMenuItemDef[];
   sortKey: string | null;
   sortDirection: SortDirection;
@@ -117,6 +121,11 @@ interface ResourceTableRowProps<T> {
   isFixed: boolean;
   hasFiller: boolean;
   onRowClick?: (item: T) => void;
+  onViewDetails?: (item: T) => void;
+  onViewLogs?: (item: T) => void;
+  canViewLogs?: boolean;
+  viewDetailsLabel: string;
+  viewLogsLabel: string;
   onFocusRow?: (index: number) => void;
   contextMenuItems?: (item: T) => ContextMenuItemDef[];
   onToggleSelect: (key: string) => void;
@@ -136,18 +145,25 @@ function ResourceTableRowInner<T>({
   isFixed,
   hasFiller,
   onRowClick,
+  onViewDetails,
+  onViewLogs,
+  canViewLogs = true,
+  viewDetailsLabel,
+  viewLogsLabel,
   onFocusRow,
   contextMenuItems,
   onToggleSelect,
 }: ResourceTableRowProps<T>) {
   const [menuOpen, setMenuOpen] = useState(false);
   const namespaceColor = namespace ? getNamespaceColor(namespace) : null;
+  const hasPinnedActions = Boolean(onViewDetails || onViewLogs);
 
   const rowContent = (
     <TableRow
       ref={measureRef}
       data-index={dataIndex}
       id={`row-${itemKey}`}
+      data-selected={isSelected || undefined}
       data-focused={isFocused || undefined}
       aria-selected={isFocused}
       onClick={(e) => {
@@ -165,6 +181,7 @@ function ResourceTableRowInner<T>({
         onRowClick?.(item);
       }}
       className={cn(
+        "group/row",
         onRowClick && "cursor-pointer",
         namespaceColor && "border-l-4",
         namespaceColor?.borderLeft,
@@ -205,12 +222,44 @@ function ResourceTableRowInner<T>({
         </TableCell>
       ))}
       {hasFiller && <TableCell aria-hidden="true" />}
-      {contextMenuItems && (
+      {hasPinnedActions && (
         <TableCell
-          className="w-12 text-right"
+          data-pinned-actions="true"
+          className={cn(
+            "pinned-actions-cell sticky right-0 z-10 border-l border-border/60 text-right",
+            onViewLogs ? "w-[76px]" : "w-12"
+          )}
           onClick={(e) => e.stopPropagation()}
         >
-          <ResourceActionsMenu getItems={() => contextMenuItems(item)} />
+          <div className="flex items-center justify-end gap-0.5">
+            {onViewDetails && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-7 text-foreground/85 hover:bg-primary/10 hover:text-foreground"
+                onClick={() => onViewDetails(item)}
+                aria-label={viewDetailsLabel}
+                title={viewDetailsLabel}
+              >
+                <Eye className="size-4" />
+              </Button>
+            )}
+            {onViewLogs && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={!canViewLogs}
+                className="size-7 text-blue-500 hover:bg-blue-500/15 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+                onClick={() => onViewLogs(item)}
+                aria-label={viewLogsLabel}
+                title={viewLogsLabel}
+              >
+                <FileText className="size-4" />
+              </Button>
+            )}
+          </div>
         </TableCell>
       )}
     </TableRow>
@@ -245,6 +294,9 @@ export function ResourceTable<T>({
   getRowClassName,
   getRowNamespace,
   onRowClick,
+  onViewDetails,
+  onViewLogs,
+  canViewLogs,
   contextMenuItems,
   sortKey,
   sortDirection,
@@ -470,6 +522,8 @@ export function ResourceTable<T>({
         !columns.find((c) => String(c.key) === k)?.width &&
         columnWidths[k] === undefined
     );
+  const hasPinnedActions = Boolean(onViewDetails || onViewLogs);
+  const actionsColWidth = hasPinnedActions ? (onViewLogs ? 76 : 48) : 0;
   const hasFiller = hasFixedWidths && flexKey === undefined;
   const tableMinWidth =
     flexKey !== undefined && Object.keys(autoWidths).length > 0
@@ -477,13 +531,13 @@ export function ResourceTable<T>({
           (sum, c) =>
             sum +
             (columnWidths[String(c.key)] ?? autoWidths[String(c.key)] ?? 0),
-          (hasBulkActions ? 32 : 0) + (contextMenuItems ? 48 : 0)
+          (hasBulkActions ? 32 : 0) + actionsColWidth
         )
       : undefined;
   const columnCount =
     columns.length +
     (hasBulkActions ? 1 : 0) +
-    (contextMenuItems ? 1 : 0) +
+    (hasPinnedActions ? 1 : 0) +
     (hasFiller ? 1 : 0);
 
   return (
@@ -572,7 +626,15 @@ export function ResourceTable<T>({
               ))}
             </SortableContext>
             {hasFiller && <TableHead aria-hidden="true" className="bg-background" />}
-            {contextMenuItems && <TableHead className="w-12 bg-background" />}
+            {hasPinnedActions && (
+              <TableHead
+                data-pinned-actions="true"
+                className={cn(
+                  "pinned-actions-cell sticky right-0 z-30 border-l border-border/60",
+                  onViewLogs ? "w-[76px]" : "w-12"
+                )}
+              />
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -603,6 +665,11 @@ export function ResourceTable<T>({
                 isFixed={hasFixedWidths}
                 hasFiller={hasFiller}
                 onRowClick={onRowClick}
+                onViewDetails={onViewDetails}
+                onViewLogs={onViewLogs}
+                canViewLogs={canViewLogs ? canViewLogs(item) : true}
+                viewDetailsLabel={t("common.viewDetails")}
+                viewLogsLabel={t("logs.viewLogs")}
                 onFocusRow={moveFocus}
                 contextMenuItems={contextMenuItems}
                 onToggleSelect={onToggleSelect}

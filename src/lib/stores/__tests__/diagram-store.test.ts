@@ -1,5 +1,10 @@
 import { act } from "@testing-library/react";
-import { useDiagramStore } from "../diagram-store";
+import {
+  useDiagramStore,
+  resolveDefaultDiagramNamespace,
+  computeTraceGraph,
+  mergeNamespaceGraph,
+} from "../diagram-store";
 
 // Mock Tauri commands
 const mockGenerateResourceGraph = jest.fn();
@@ -30,12 +35,14 @@ describe("DiagramStore", () => {
     useDiagramStore.setState({
       nodes: [],
       edges: [],
+      namespaceCache: {},
+      selectedNamespaces: [],
       isLoading: false,
       error: null,
       selectedNodeId: null,
       searchQuery: "",
       highlightedNodeIds: new Set(),
-      visibleNodeTypes: new Set(["namespace", "deployment", "pod"]),
+      visibleNodeTypes: new Set(["namespace", "ingress", "service", "deployment", "pod", "external"]),
     });
 
     jest.clearAllMocks();
@@ -51,8 +58,11 @@ describe("DiagramStore", () => {
     it("should have all node types visible by default", () => {
       const visibleTypes = useDiagramStore.getState().visibleNodeTypes;
       expect(visibleTypes.has("namespace")).toBe(true);
+      expect(visibleTypes.has("ingress")).toBe(true);
+      expect(visibleTypes.has("service")).toBe(true);
       expect(visibleTypes.has("deployment")).toBe(true);
       expect(visibleTypes.has("pod")).toBe(true);
+      expect(visibleTypes.has("external")).toBe(true);
     });
   });
 
@@ -306,7 +316,7 @@ describe("DiagramStore", () => {
       });
 
       const state = useDiagramStore.getState();
-      expect(state.visibleNodeTypes.size).toBe(3);
+      expect(state.visibleNodeTypes.size).toBe(6);
       expect(state.searchQuery).toBe("");
       expect(state.highlightedNodeIds.size).toBe(0);
     });
@@ -337,6 +347,169 @@ describe("DiagramStore", () => {
       expect(state.searchQuery).toBe("");
       expect(state.highlightedNodeIds.size).toBe(0);
       expect(state.error).toBeNull();
+    });
+  });
+
+  describe("resolveDefaultDiagramNamespace", () => {
+    it("prefers default when present", () => {
+      expect(resolveDefaultDiagramNamespace(["kube-system", "default", "app"])).toBe("default");
+    });
+
+    it("falls back to first available namespace when default is absent", () => {
+      expect(resolveDefaultDiagramNamespace(["app-prod", "kube-system"])).toBe("app-prod");
+    });
+
+    it("uses fallbackNamespaces when availableNamespaces is empty", () => {
+      expect(resolveDefaultDiagramNamespace([], ["team-a", "default"])).toBe("default");
+      expect(resolveDefaultDiagramNamespace([], [])).toBeNull();
+    });
+  });
+
+  describe("computeTraceGraph", () => {
+    const traceNodes = [
+      { id: "ing-1", parent_id: null },
+      { id: "svc-1", parent_id: null },
+      { id: "deploy-1", parent_id: null },
+      { id: "pod-1", parent_id: "deploy-1" },
+      { id: "pod-2", parent_id: "deploy-1" },
+      { id: "svc-other", parent_id: null },
+    ];
+    const traceEdges = [
+      { id: "e1", source: "ing-1", target: "svc-1" },
+      { id: "e2", source: "svc-1", target: "pod-1" },
+      { id: "e3", source: "svc-1", target: "pod-2" },
+    ];
+
+    it("traces upstream and parent deployment for a selected pod without sibling pods", () => {
+      const { tracedNodeIds, tracedEdgeIds } = computeTraceGraph("pod-1", traceNodes, traceEdges);
+      expect(tracedNodeIds).toEqual(new Set(["ing-1", "svc-1", "deploy-1", "pod-1"]));
+      expect(tracedEdgeIds).toEqual(new Set(["e1", "e2"]));
+    });
+
+    it("traces upstream and downstream from a selected service", () => {
+      const { tracedNodeIds, tracedEdgeIds } = computeTraceGraph("svc-1", traceNodes, traceEdges);
+      expect(tracedNodeIds).toEqual(new Set(["ing-1", "svc-1", "deploy-1", "pod-1", "pod-2"]));
+      expect(tracedEdgeIds).toEqual(new Set(["e1", "e2", "e3"]));
+    });
+
+    it("traces upstream services/ingresses from a selected deployment group", () => {
+      const { tracedNodeIds, tracedEdgeIds } = computeTraceGraph("deploy-1", traceNodes, traceEdges);
+      expect(tracedNodeIds).toEqual(new Set(["ing-1", "svc-1", "deploy-1", "pod-1", "pod-2"]));
+      expect(tracedEdgeIds).toEqual(new Set(["e1", "e2", "e3"]));
+    });
+  });
+
+  describe("namespaceCache & multi-namespace expansion", () => {
+    it("hydrates cached nodes and positions immediately when switching back to a namespace", async () => {
+      mockGenerateResourceGraph.mockResolvedValue(mockGraphData);
+      await act(async () => {
+        useDiagramStore.getState().setSelectedNamespaces(["default"]);
+        await useDiagramStore.getState().fetchGraph(["default"]);
+      });
+
+      act(() => {
+        useDiagramStore.getState().setNodePositionsAndSizes(
+          new Map([["pod-1", { x: 120, y: 240 }]]),
+          new Map([["deploy-1", { width: 250, height: 180 }]])
+        );
+      });
+
+      // Switch to an uncached namespace
+      act(() => {
+        useDiagramStore.getState().setSelectedNamespaces(["kube-system"]);
+      });
+      expect(useDiagramStore.getState().nodes).toEqual([]);
+
+      // Switch back to "default" — should restore cached nodes + positions synchronously
+      act(() => {
+        useDiagramStore.getState().setSelectedNamespaces(["default"]);
+      });
+      const restored = useDiagramStore.getState().nodes;
+      expect(restored).toHaveLength(4);
+      expect(restored.find((n) => n.id === "pod-1")?.position).toEqual({ x: 120, y: 240 });
+      expect(restored.find((n) => n.id === "deploy-1")?.width).toBe(250);
+    });
+
+    it("adds and removes cross-namespaces while keeping at least one namespace", () => {
+      act(() => {
+        useDiagramStore.getState().setSelectedNamespaces(["default"]);
+        useDiagramStore.getState().addNamespace("auth");
+        useDiagramStore.getState().addNamespace("auth"); // duplicate ignored
+      });
+      expect(useDiagramStore.getState().selectedNamespaces).toEqual(["default", "auth"]);
+
+      act(() => {
+        useDiagramStore.getState().removeNamespace("auth");
+        useDiagramStore.getState().removeNamespace("default"); // cannot remove last namespace
+      });
+      expect(useDiagramStore.getState().selectedNamespaces).toEqual(["default"]);
+    });
+
+    it("expandNamespace fetches only the added namespace and merges it without blanking existing nodes", async () => {
+      mockGenerateResourceGraph
+        .mockResolvedValueOnce({
+          nodes: [
+            { id: "svc-default-web", uid: "1", name: "web", namespace: "default", node_type: "service", status: "healthy", parent_id: null, ready_status: null, replicas: null, is_group: false, child_count: null },
+            { id: "ext-auth-auth-svc", uid: "2", name: "auth-svc", namespace: "auth", node_type: "external", status: "unknown", parent_id: null, ready_status: null, replicas: null, is_group: false, child_count: null },
+          ],
+          edges: [
+            { id: "edge-web-ext", source: "svc-default-web", target: "ext-auth-auth-svc", edge_type: "cross_namespace", label: "→ auth" },
+          ],
+          errors: [],
+        })
+        .mockResolvedValueOnce({
+          nodes: [
+            { id: "svc-auth-auth-svc", uid: "3", name: "auth-svc", namespace: "auth", node_type: "service", status: "healthy", parent_id: null, ready_status: null, replicas: null, is_group: false, child_count: null },
+          ],
+          edges: [],
+          errors: [],
+        });
+
+      await act(async () => {
+        useDiagramStore.getState().setSelectedNamespaces(["default"]);
+        await useDiagramStore.getState().fetchGraph(["default"]);
+      });
+
+      await act(async () => {
+        await useDiagramStore.getState().expandNamespace("auth");
+      });
+
+      // Only fetched ["auth"] on expansion, not ["default", "auth"]
+      expect(mockGenerateResourceGraph).toHaveBeenNthCalledWith(2, ["auth"]);
+      const state = useDiagramStore.getState();
+      expect(state.selectedNamespaces).toEqual(["default", "auth"]);
+      expect(state.nodes.some((n) => n.id === "ns-default")).toBe(true);
+      expect(state.nodes.some((n) => n.id === "ns-auth")).toBe(true);
+      expect(state.nodes.some((n) => n.id === "ext-auth-auth-svc")).toBe(false);
+      expect(state.edges).toContainEqual(
+        expect.objectContaining({
+          source: "svc-default-web",
+          target: "svc-auth-auth-svc",
+        })
+      );
+    });
+
+    it("mergeNamespaceGraph keeps existing graph when incoming namespace is empty", () => {
+      const existingNodes = [
+        { id: "svc-default-web", uid: "1", name: "web", namespace: "default", node_type: "service" as const, status: "healthy" as const, parent_id: null, ready_status: null, replicas: null, is_group: false, child_count: null, position: { x: 10, y: 20 } },
+        { id: "ext-ns-empty", uid: "2", name: "empty", namespace: "empty", node_type: "external" as const, status: "unknown" as const, parent_id: null, ready_status: null, replicas: null, is_group: false, child_count: null, position: { x: 50, y: 20 } },
+      ];
+      const existingEdges = [
+        { id: "e1", source: "ext-ns-empty", target: "svc-default-web", edge_type: "cross_namespace" as const, label: "from empty" },
+      ];
+
+      const merged = mergeNamespaceGraph(existingNodes, existingEdges, ["default"], "empty", {
+        nodes: [],
+        edges: [],
+        errors: [],
+      });
+
+      expect(merged.nodes.some((n) => n.id === "ns-default")).toBe(true);
+      expect(merged.nodes.some((n) => n.id === "ns-empty")).toBe(true);
+      expect(merged.nodes.some((n) => n.id === "svc-default-web")).toBe(true);
+      expect(merged.edges).toContainEqual(
+        expect.objectContaining({ source: "ns-empty", target: "svc-default-web" })
+      );
     });
   });
 });
