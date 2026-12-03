@@ -501,6 +501,11 @@ export function PodsView() {
       onRowClick={(pod) => {
         openResourceDetail("pod", pod.name, pod.namespace);
       }}
+      onViewLogs={(pod) => {
+        closeResourceDetail();
+        openLogsTab(pod.name, pod.namespace);
+      }}
+      canViewLogs={(pod) => !pod.deletion_timestamp}
       getRowKey={(pod) => pod.uid}
       getRowClassName={getRowClassName}
       getRowNamespace={(pod) => pod.namespace}

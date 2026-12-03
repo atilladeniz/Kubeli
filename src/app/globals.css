@@ -907,3 +907,38 @@ body {
   --vscode-scrollbarSlider-hoverBackground: oklch(1 0 0 / 35%);
   --vscode-scrollbarSlider-activeBackground: oklch(1 0 0 / 45%);
 }
+
+/* Pinned table actions column: solid opaque surface regardless of vibrancy */
+.pinned-actions-cell {
+  background-color: #f5f5f5;
+  box-shadow: -4px 0 8px -4px rgba(0, 0, 0, 0.08);
+}
+tr:hover > .pinned-actions-cell,
+tr[data-selected="true"] > .pinned-actions-cell {
+  background-color: #ebebeb;
+}
+tr[data-focused="true"] > .pinned-actions-cell {
+  background-color: #e4e4e7;
+}
+.dark .pinned-actions-cell {
+  background-color: #1f1f1f;
+  box-shadow: -4px 0 8px -4px rgba(0, 0, 0, 0.35);
+}
+.dark tr:hover > .pinned-actions-cell,
+.dark tr[data-selected="true"] > .pinned-actions-cell {
+  background-color: #2b2b2b;
+}
+.dark tr[data-focused="true"] > .pinned-actions-cell {
+  background-color: #333333;
+}
+.classic-dark .pinned-actions-cell {
+  background-color: #191a22;
+  box-shadow: -4px 0 8px -4px rgba(0, 0, 0, 0.4);
+}
+.classic-dark tr:hover > .pinned-actions-cell,
+.classic-dark tr[data-selected="true"] > .pinned-actions-cell {
+  background-color: #22232d;
+}
+.classic-dark tr[data-focused="true"] > .pinned-actions-cell {
+  background-color: #282a36;
+}

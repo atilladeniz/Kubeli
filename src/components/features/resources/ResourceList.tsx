@@ -6,6 +6,7 @@ import { arrayMove } from "@dnd-kit/sortable";
 import { useTabsStore } from "@/lib/stores/tabs-store";
 import {
   applyColumnPrefs,
+  DEFAULT_PAGE_SIZE,
   EMPTY_PREFS,
   isColumnLayoutCustomized,
   mergeColumnOrder,
@@ -14,6 +15,7 @@ import {
 import { useTranslations } from "next-intl";
 import { parseQuantityToBytes } from "./lib/utils";
 import { ResourceListHeader } from "./components/ResourceListHeader";
+import { ResourceListPagination } from "./components/ResourceListPagination";
 import { ResourceTable } from "./components/ResourceTable";
 import { BulkActionBar } from "./components/BulkActionBar";
 import { ResourceError } from "./ResourceError";
@@ -32,6 +34,9 @@ interface ResourceListProps<T> {
   onStartWatch?: () => void;
   onStopWatch?: () => void;
   onRowClick?: (item: T) => void;
+  onViewDetails?: (item: T) => void;
+  onViewLogs?: (item: T) => void;
+  canViewLogs?: (item: T) => boolean;
   emptyMessage?: string;
   getRowKey: (item: T) => string;
   getRowClassName?: (item: T) => string;
@@ -60,6 +65,9 @@ export function ResourceList<T>({
   onStartWatch,
   onStopWatch,
   onRowClick,
+  onViewDetails,
+  onViewLogs,
+  canViewLogs,
   emptyMessage,
   getRowKey,
   getRowClassName,
@@ -94,7 +102,9 @@ export function ResourceList<T>({
   const setColumnOrder = useTableColumnsStore((s) => s.setOrder);
   const setColumnHidden = useTableColumnsStore((s) => s.setHidden);
   const setColumnWidths = useTableColumnsStore((s) => s.setWidths);
+  const setStoredPageSize = useTableColumnsStore((s) => s.setPageSize);
   const resetColumns = useTableColumnsStore((s) => s.reset);
+  const pageSize = prefs.pageSize ?? DEFAULT_PAGE_SIZE;
   // Full order (hidden included) feeds the menu and reordering; search and
   // sort keep using `columns`, so hiding a column never breaks them.
   const orderedColumns = useMemo(
@@ -254,11 +264,42 @@ export function ResourceList<T>({
   const handleToggleColumn = (key: string, hidden: boolean) =>
     setColumnHidden(tableId, key, hidden);
 
+  const filterResetKey = `${tableId}|${activeFilter ?? ""}|${searchQuery}|${pageSize}`;
+  const [pageState, setPageState] = useState({ key: filterResetKey, page: 1 });
+  const rawPage = pageState.key === filterResetKey ? pageState.page : 1;
+  const totalPages =
+    pageSize <= 0 ? 1 : Math.max(1, Math.ceil(filteredData.length / pageSize));
+  const currentPage = Math.min(rawPage, totalPages);
+
+  const paginatedData = useMemo(() => {
+    if (pageSize <= 0) return filteredData;
+    const start = (currentPage - 1) * pageSize;
+    return filteredData.slice(start, start + pageSize);
+  }, [filteredData, currentPage, pageSize]);
+
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      setPageState({ key: filterResetKey, page: nextPage });
+    },
+    [filterResetKey]
+  );
+
+  const handlePageSizeChange = useCallback(
+    (nextSize: number) => {
+      setStoredPageSize(tableId, nextSize);
+      setPageState({
+        key: `${tableId}|${activeFilter ?? ""}|${searchQuery}|${nextSize}`,
+        page: 1,
+      });
+    },
+    [setStoredPageSize, tableId, activeFilter, searchQuery]
+  );
+
   const hasBulkActions = bulkActions && bulkActions.length > 0;
   const allSelected =
-    filteredData.length > 0 &&
-    filteredData.every((item) => selectedKeys.has(getRowKey(item)));
-  const someSelected = filteredData.some((item) =>
+    paginatedData.length > 0 &&
+    paginatedData.every((item) => selectedKeys.has(getRowKey(item)));
+  const someSelected = paginatedData.some((item) =>
     selectedKeys.has(getRowKey(item))
   );
 
@@ -266,7 +307,7 @@ export function ResourceList<T>({
     if (allSelected) {
       setSelectedKeys(new Set());
     } else {
-      setSelectedKeys(new Set(filteredData.map(getRowKey)));
+      setSelectedKeys(new Set(paginatedData.map(getRowKey)));
     }
   };
 
@@ -328,7 +369,7 @@ export function ResourceList<T>({
           </div>
         ) : (
           <ResourceTable
-            data={filteredData}
+            data={paginatedData}
             columns={visibleColumns}
             columnWidths={prefs.widths}
             onReorderColumn={handleReorderColumn}
@@ -337,6 +378,9 @@ export function ResourceList<T>({
             getRowClassName={getRowClassName}
             getRowNamespace={getRowNamespace}
             onRowClick={onRowClick}
+            onViewDetails={onViewDetails ?? onRowClick}
+            onViewLogs={onViewLogs}
+            canViewLogs={canViewLogs}
             contextMenuItems={contextMenuItems}
             sortKey={sortKey}
             sortDirection={sortDirection}
@@ -350,6 +394,16 @@ export function ResourceList<T>({
           />
         )}
       </div>
+
+      {filteredData.length > 0 && (
+        <ResourceListPagination
+          totalItems={filteredData.length}
+          page={currentPage}
+          pageSize={pageSize}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+        />
+      )}
 
       {hasBulkActions && selectedKeys.size > 0 && (
         <BulkActionBar

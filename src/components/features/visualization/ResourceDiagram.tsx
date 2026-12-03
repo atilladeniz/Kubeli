@@ -1,13 +1,17 @@
 "use client";
 
 /**
- * ResourceDiagram - Visual Kubernetes Resource Visualization
+ * ResourceDiagram - Visual Kubernetes Resource Visualization & Tracing
  *
  * Architecture:
- *   Namespace (GroupNode) → Deployment (GroupNode) → Pod (ResourceNode)
+ *   Namespace selector (defaults to "default") + expandable cross-namespace links
+ *   Ingress -> Service -> Deployment (GroupNode) -> Pod (ResourceNode) -> External
+ *   Clicking a cross-namespace External box appends that namespace to the graph
+ *   and persists in memory until app restart.
+ *   Clicking any regular node highlights its upstream/downstream trace path.
  *
- * @see useDiagramLayout.ts for layout calculation and node conversion
- * @see DiagramToolbar.tsx for search and refresh controls
+ * @see useDiagramLayout.ts for layout calculation and node/edge conversion
+ * @see DiagramToolbar.tsx for namespace selector, chips, search, and refresh
  * @see DiagramLegend.tsx for status legend
  * @see CLAUDE.md for full documentation
  */
@@ -34,7 +38,7 @@ import { ResourceNode, type ResourceNodeData } from "./nodes/ResourceNode";
 import { GroupNode, type GroupNodeData } from "./nodes/GroupNode";
 import { Card } from "@/components/ui/card";
 import { ResourceError } from "@/components/features/resources/ResourceError";
-import type { GraphNodeStatus } from "@/lib/types";
+import type { GraphNodeStatus, GraphNodeType } from "@/lib/types";
 import { DiagramToolbar } from "./DiagramToolbar";
 import { DiagramLegend } from "./DiagramLegend";
 import { useDiagramLayout } from "./useDiagramLayout";
@@ -49,9 +53,11 @@ const nodeTypes = {
 
 function ResourceDiagramInner() {
   const isConnected = useClusterStore((s) => s.isConnected);
+  const namespaces = useClusterStore((s) => s.namespaces);
   const resolvedTheme = useUIStore((s) => s.resolvedTheme);
   const storeNodes = useDiagramStore((s) => s.nodes);
   const storeEdges = useDiagramStore((s) => s.edges);
+  const selectedNamespaces = useDiagramStore((s) => s.selectedNamespaces);
   const isLoading = useDiagramStore((s) => s.isLoading);
   const error = useDiagramStore((s) => s.error);
   const selectedNodeId = useDiagramStore((s) => s.selectedNodeId);
@@ -61,16 +67,21 @@ function ResourceDiagramInner() {
   const colorMode = resolvedTheme === "light" ? "light" : "dark";
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<FlowNodeData>>([]);
-  const [edges, , onEdgesChange] = useEdgesState<Edge>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [searchInput, setSearchInput] = useState("");
 
-  const { handleRefresh, isCalculating, cachedExtent } =
-    useDiagramLayout(setNodes);
+  const {
+    handleRefresh,
+    handleNamespaceChange,
+    handleAddNamespace,
+    handleRemoveNamespace,
+    isCalculating,
+    cachedExtent,
+    tracedNodeCount,
+  } = useDiagramLayout(setNodes, setEdges);
 
-  const defaultViewport = useMemo(() => ({ x: 90, y: 70, zoom: 0.7 }), []);
+  const defaultViewport = useMemo(() => ({ x: 90, y: 70, zoom: 0.75 }), []);
 
-  // Debounced search — the old version returned a cleanup from the change
-  // handler (which nothing ever calls), so every keystroke fired a store write
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleSearch = useCallback(
@@ -91,12 +102,40 @@ function ResourceDiagramInner() {
     };
   }, []);
 
+  // Clear active trace on Escape key
+  useEffect(() => {
+    if (!selectedNodeId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedNode(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedNodeId, setSelectedNode]);
+
   const onNodeClick = useCallback(
     (_: React.MouseEvent, node: Node) => {
+      const nodeData = node.data as { nodeType?: GraphNodeType; namespace?: string };
+      if (nodeData.nodeType === "external" && nodeData.namespace) {
+        handleAddNamespace(nodeData.namespace);
+        return;
+      }
       setSelectedNode(node.id === selectedNodeId ? null : node.id);
     },
-    [selectedNodeId, setSelectedNode],
+    [selectedNodeId, setSelectedNode, handleAddNamespace],
   );
+
+  const onPaneClick = useCallback(() => {
+    if (selectedNodeId) {
+      setSelectedNode(null);
+    }
+  }, [selectedNodeId, setSelectedNode]);
+
+  const tracedNodeName = useMemo(() => {
+    if (!selectedNodeId) return null;
+    return storeNodes.find((n) => n.id === selectedNodeId)?.name ?? null;
+  }, [selectedNodeId, storeNodes]);
 
   if (!isConnected) {
     return (
@@ -114,6 +153,10 @@ function ResourceDiagramInner() {
       style={{ height: "calc(100% - 2.5rem)" }}
     >
       <DiagramToolbar
+        namespaces={namespaces}
+        selectedNamespaces={selectedNamespaces}
+        onSelectNamespace={handleNamespaceChange}
+        onRemoveNamespace={handleRemoveNamespace}
         searchInput={searchInput}
         onSearch={handleSearch}
         onRefresh={handleRefresh}
@@ -121,6 +164,9 @@ function ResourceDiagramInner() {
         isCalculating={isCalculating}
         nodeCount={storeNodes.length}
         edgeCount={storeEdges.length}
+        tracedNodeName={tracedNodeName}
+        tracedCount={tracedNodeCount}
+        onClearTrace={() => setSelectedNode(null)}
       />
 
       {error && <ResourceError error={error} onRetry={handleRefresh} />}
@@ -132,6 +178,7 @@ function ResourceDiagramInner() {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={onNodeClick}
+          onPaneClick={onPaneClick}
           nodeTypes={nodeTypes}
           onlyRenderVisibleElements
           connectionLineType={ConnectionLineType.SmoothStep}
