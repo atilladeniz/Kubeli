@@ -529,7 +529,7 @@ jobs:
             if [ -f "$f" ]; then
               BASENAME=$(basename "$f")
               echo "Uploading $BASENAME to update server..."
-              curl -s -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
+              curl -s --ssl-reqd -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
                 "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/$BASENAME" --ftp-create-dirs
             fi
           done
@@ -539,7 +539,7 @@ jobs:
             if [ -f "$f" ]; then
               BASENAME=$(basename "$f")
               echo "Uploading $BASENAME to update server..."
-              curl -s -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
+              curl -s --ssl-reqd -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
                 "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/$BASENAME" --ftp-create-dirs
             fi
           done
@@ -549,14 +549,14 @@ jobs:
             if [ -f "$f" ]; then
               BASENAME=$(basename "$f")
               echo "Uploading $BASENAME to update server..."
-              curl -s -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
+              curl -s --ssl-reqd -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
                 "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/$BASENAME" --ftp-create-dirs
             fi
           done
 
           # Upload FTP latest.json
           echo "Uploading latest.json..."
-          curl -s -T "artifacts/ftp-latest.json" --user "$FTP_USER:$FTP_PASSWORD" \
+          curl -s --ssl-reqd -T "artifacts/ftp-latest.json" --user "$FTP_USER:$FTP_PASSWORD" \
             "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/latest.json" --ftp-create-dirs
 
           echo "Update server deployment complete: https://$DEPLOY_API_URL/latest.json"
@@ -574,9 +574,9 @@ jobs:
           if [ -n "$DMG" ]; then
             BASENAME=$(basename "$DMG")
             echo "Uploading $BASENAME (versioned + latest)..."
-            curl -s -T "$DMG" --user "$FTP_USER:$FTP_PASSWORD" \
+            curl -s --ssl-reqd -T "$DMG" --user "$FTP_USER:$FTP_PASSWORD" \
               "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$BASENAME" --ftp-create-dirs
-            curl -s -T "$DMG" --user "$FTP_USER:$FTP_PASSWORD" \
+            curl -s --ssl-reqd -T "$DMG" --user "$FTP_USER:$FTP_PASSWORD" \
               "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/Kubeli_latest.dmg" --ftp-create-dirs
           fi
 
@@ -587,9 +587,9 @@ jobs:
           if [ -n "$EXE" ]; then
             BASENAME=$(basename "$EXE")
             echo "Uploading $BASENAME (versioned + latest)..."
-            curl -s -T "$EXE" --user "$FTP_USER:$FTP_PASSWORD" \
+            curl -s --ssl-reqd -T "$EXE" --user "$FTP_USER:$FTP_PASSWORD" \
               "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$BASENAME" --ftp-create-dirs
-            curl -s -T "$EXE" --user "$FTP_USER:$FTP_PASSWORD" \
+            curl -s --ssl-reqd -T "$EXE" --user "$FTP_USER:$FTP_PASSWORD" \
               "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/Kubeli_latest_x64-setup.exe" --ftp-create-dirs
           fi
 
@@ -603,9 +603,9 @@ jobs:
               process.stdout.write(landingAliasFor(process.env.BASENAME));
             ')
             echo "Uploading $BASENAME (versioned + $ALIAS)..."
-            curl -s -T "$APPIMAGE" --user "$FTP_USER:$FTP_PASSWORD" \
+            curl -s --ssl-reqd -T "$APPIMAGE" --user "$FTP_USER:$FTP_PASSWORD" \
               "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$BASENAME" --ftp-create-dirs
-            curl -s -T "$APPIMAGE" --user "$FTP_USER:$FTP_PASSWORD" \
+            curl -s --ssl-reqd -T "$APPIMAGE" --user "$FTP_USER:$FTP_PASSWORD" \
               "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$ALIAS" --ftp-create-dirs
           done
 
@@ -642,7 +642,7 @@ jobs:
           DEPLOY_LANDING_FTP_PATH: ${{ secrets.DEPLOY_LANDING_FTP_PATH }}
         run: |
           upload() {
-            curl -sf -T "$1" --user "$FTP_USER:$FTP_PASSWORD" \
+            curl -sf --ssl-reqd -T "$1" --user "$FTP_USER:$FTP_PASSWORD" \
               "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$1" --ftp-create-dirs
           }
 
@@ -688,6 +688,8 @@ jobs:
           server: ${{ secrets.FTP_HOST }}
           username: ${{ secrets.FTP_USER }}
           password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: strict
           local-dir: web/dist/
           server-dir: ${{ secrets.DEPLOY_LANDING_FTP_PATH }}/
 

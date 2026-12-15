@@ -97,6 +97,8 @@ jobs:
           server: ${{ secrets.FTP_HOST }}
           username: ${{ secrets.FTP_USER }}
           password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: strict
           local-dir: dist/
           server-dir: ${{ secrets.DEPLOY_LANDING_FTP_PATH }}/
 
