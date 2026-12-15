@@ -728,6 +728,10 @@
       "reconnect": "Mit dem letzten Cluster verbinden",
       "selector": "Cluster-Auswahl anzeigen"
     },
+    "autoCheckUpdates": {
+      "title": "Automatisch nach Updates suchen",
+      "description": "Beim Start und stündlich nach Updates suchen"
+    },
     "autoInstallUpdates": {
       "title": "Updates automatisch installieren",
       "description": "Updates beim Start automatisch herunterladen und installieren"

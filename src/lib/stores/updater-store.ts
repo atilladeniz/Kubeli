@@ -114,7 +114,8 @@ export const useUpdaterStore = create<UpdaterState>()(
           return rounded === state.progress ? state : { progress: rounded };
         }),
 
-      setError: (error) => set({ error, checking: false, downloading: false }),
+      // A failed update check must not tear down an active download.
+      setError: (error) => set({ error, checking: false }),
 
       setReadyToRestart: (ready) => set({ readyToRestart: ready }),
 

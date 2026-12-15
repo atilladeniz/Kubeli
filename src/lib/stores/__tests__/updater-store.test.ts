@@ -31,6 +31,18 @@ describe("updater-store", () => {
     });
   });
 
+  it("keeps an active download when an update check fails", () => {
+    const store = useUpdaterStore.getState();
+    store.setChecking(true);
+    store.setDownloading(true);
+
+    store.setError("check failed");
+
+    expect(useUpdaterStore.getState().checking).toBe(false);
+    expect(useUpdaterStore.getState().downloading).toBe(true);
+    expect(useUpdaterStore.getState().error).toBe("check failed");
+  });
+
   describe("snooze via Later", () => {
     const update = (version: string) => ({ version }) as unknown as Update;
 

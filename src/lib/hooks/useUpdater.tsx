@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { check } from "@tauri-apps/plugin-updater";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch, exit } from "@tauri-apps/plugin-process";
 import { type as getOsType } from "@tauri-apps/plugin-os";
 import { toast } from "sonner";
@@ -20,6 +20,10 @@ const debug = (...args: unknown[]) => {
 // This is checked synchronously before any async work
 let autoInstallInProgress = false;
 
+// Shared in-flight request so a startup/interval check joins a manual check
+// instead of returning null and losing the update it finds.
+let inFlightCheck: Promise<Update | null> | null = null;
+
 interface UseUpdaterOptions {
   autoCheck?: boolean;
   autoInstall?: boolean;
@@ -28,7 +32,7 @@ interface UseUpdaterOptions {
 
 export function useUpdater(options: UseUpdaterOptions = {}) {
   const {
-    autoCheck = true,
+    autoCheck = false,
     autoInstall = false,
     checkInterval = 0,
   } = options;
@@ -73,6 +77,7 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
   }, []);
 
   const checkForUpdates = useCallback(async (showToast: boolean = false) => {
+    if (inFlightCheck) return inFlightCheck;
     // Read from store directly - a `checking` dep would recreate this
     // callback (and reset the interval effect) on every check.
     if (useUpdaterStore.getState().checking) return null;
@@ -87,36 +92,47 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
       });
     }
 
-    try {
-      const update = await check();
-      if (update) {
-        debug(` Update available: ${update.version}`);
-        setAvailable(true, update);
-        if (showToast) {
-          toast.dismiss("update-check-toast");
+    const run = (async () => {
+      try {
+        const update = await check();
+        if (update) {
+          debug(` Update available: ${update.version}`);
+          setAvailable(true, update);
+          if (showToast) {
+            toast.dismiss("update-check-toast");
+          }
+          return update;
+        } else {
+          debug(" No update available");
+          setAvailable(false, null);
+          if (showToast) {
+            toast.success(toastStrings.upToDate, {
+              id: "update-check-toast",
+              duration: 2000,
+            });
+          }
+          return null;
         }
-        return update;
-      } else {
-        debug(" No update available");
-        setAvailable(false, null);
+      } catch (error) {
+        console.error("[Updater] Check failed:", error);
+        setError(error instanceof Error ? error.message : "Failed to check for updates");
         if (showToast) {
-          toast.success(toastStrings.upToDate, {
+          toast.error(toastStrings.checkFailed, {
             id: "update-check-toast",
-            duration: 2000,
+            duration: 3000,
           });
         }
         return null;
       }
-    } catch (error) {
-      console.error("[Updater] Check failed:", error);
-      setError(error instanceof Error ? error.message : "Failed to check for updates");
-      if (showToast) {
-        toast.error(toastStrings.checkFailed, {
-          id: "update-check-toast",
-          duration: 3000,
-        });
+    })();
+
+    inFlightCheck = run;
+    try {
+      return await run;
+    } finally {
+      if (inFlightCheck === run) {
+        inFlightCheck = null;
       }
-      return null;
     }
   }, [setChecking, setAvailable, setError, toastStrings]);
 
@@ -175,8 +191,10 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
       return;
     }
 
-    // Real update
-    if (!update) {
+    // Read from the store, not the hook closure: the auto-check effect captures
+    // this callback before checkForUpdates() stores the update it found.
+    const updateToInstall = useUpdaterStore.getState().update;
+    if (!updateToInstall) {
       console.error("[Updater] No update available to install");
       return;
     }
@@ -189,7 +207,7 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
       let downloaded = 0;
       let contentLength = 0;
 
-      await update.downloadAndInstall((event) => {
+      await updateToInstall.downloadAndInstall((event) => {
         switch (event.event) {
           case "Started":
             contentLength = event.data.contentLength ?? 0;
@@ -221,7 +239,7 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
       setError(error instanceof Error ? error.message : "Failed to install update");
       setDownloading(false);
     }
-  }, [update, setDownloading, setProgress, setError, setReadyToRestart, setDownloadComplete]);
+  }, [setDownloading, setProgress, setError, setReadyToRestart, setDownloadComplete]);
 
   // Restart the app now
   const restartNow = useCallback(async () => {
@@ -259,8 +277,18 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
     snoozeUpdate();
   }, [snoozeUpdate]);
 
-  // Get autoInstallUpdates setting from UI store
+  // Get update settings from UI store
+  const autoCheckUpdates = useUIStore((state) => state.settings.autoCheckUpdates);
   const autoInstallUpdates = useUIStore((state) => state.settings.autoInstallUpdates);
+  const shouldAutoCheck = autoCheck && autoCheckUpdates;
+  // Only a check that starts enabled gets to auto-install. Turning the setting
+  // on later in the session still checks, but leaves installation to the user.
+  const autoCheckEnabledAtMount = useRef(shouldAutoCheck);
+  useEffect(() => {
+    if (!autoCheckUpdates) {
+      autoCheckEnabledAtMount.current = false;
+    }
+  }, [autoCheckUpdates]);
 
   // DEV: Auto-trigger download when simulated update is detected and autoInstallUpdates is enabled
   useEffect(() => {
@@ -311,7 +339,7 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
   useEffect(() => {
     // Check store directly to avoid stale closure
     const alreadyChecked = useUpdaterStore.getState().hasAutoChecked;
-    if (!autoCheck || alreadyChecked) return;
+    if (!shouldAutoCheck || alreadyChecked) return;
 
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -319,20 +347,28 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
     const autoCheckFn = async () => {
       if (cancelled) return;
 
-      // Mark as checked globally (prevents other hook instances from checking)
-      setHasAutoChecked(true);
-
       debug(" Will check for updates in 3 seconds...");
       await new Promise((resolve) => setTimeout(resolve, 3000));
 
       if (cancelled) return;
 
+      // Claim the one-time check only once the request is about to run. If the
+      // user toggled the setting during the delay, the replacement effect gets
+      // a fresh chance instead of seeing a stale hasAutoChecked flag.
+      if (useUpdaterStore.getState().hasAutoChecked) return;
+      setHasAutoChecked(true);
+
       debug(" Checking for updates...");
       const foundUpdate = await checkForUpdates(true);
 
-      const shouldAutoInstall = autoInstall || autoInstallUpdates;
+      // The component may unmount while the request is in flight (Home -> Dashboard).
+      // That is not a preference change, so check the current settings instead of
+      // the effect's cancelled flag before installing.
+      const currentSettings = useUIStore.getState().settings;
+      if (!currentSettings.autoCheckUpdates) return;
+      const shouldAutoInstall = autoInstall || currentSettings.autoInstallUpdates;
 
-      if (foundUpdate && shouldAutoInstall) {
+      if (foundUpdate && autoCheckEnabledAtMount.current && shouldAutoInstall) {
         debug(" Auto-installing update...");
         toast.info("Installing update...", {
           description: `Downloading Kubeli v${foundUpdate.version}`,
@@ -356,11 +392,11 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [autoCheck, autoInstall, autoInstallUpdates, checkForUpdates, downloadAndInstall, isTauriReady, setHasAutoChecked]);
+  }, [shouldAutoCheck, autoInstall, autoInstallUpdates, checkForUpdates, downloadAndInstall, isTauriReady, setHasAutoChecked]);
 
   // Interval checking
   useEffect(() => {
-    if (checkInterval <= 0) return;
+    if (!shouldAutoCheck || checkInterval <= 0) return;
 
     const intervalId = setInterval(() => {
       if (isTauriReady()) {
@@ -369,7 +405,7 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
     }, checkInterval);
 
     return () => clearInterval(intervalId);
-  }, [checkInterval, checkForUpdates, isTauriReady]);
+  }, [shouldAutoCheck, checkInterval, checkForUpdates, isTauriReady]);
 
   return {
     checking,

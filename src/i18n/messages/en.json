@@ -728,6 +728,10 @@
       "reconnect": "Reconnect to the last cluster",
       "selector": "Show the cluster selector"
     },
+    "autoCheckUpdates": {
+      "title": "Auto Check for Updates",
+      "description": "Check for updates on startup and hourly"
+    },
     "autoInstallUpdates": {
       "title": "Auto Install Updates",
       "description": "Automatically download and install updates on startup"

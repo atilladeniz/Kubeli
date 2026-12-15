@@ -35,6 +35,8 @@ export interface AppSettings {
   portForwardOpenBrowser: PortForwardBrowserBehavior;
 
   // Updates
+  /** Automatic startup/hourly update checks; off means the manual check only. */
+  autoCheckUpdates: boolean;
   autoInstallUpdates: boolean;
 
   // Logs
@@ -80,6 +82,7 @@ export const defaultSettings: AppSettings = {
   // Matches the previous hardcoded cluster-overview cadence
   metricsRefreshInterval: 15,
   portForwardOpenBrowser: "ask",
+  autoCheckUpdates: true,
   autoInstallUpdates: false,
   logRetentionLines: 5000,
   logShowTimestamps: true,
