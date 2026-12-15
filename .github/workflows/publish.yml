@@ -554,10 +554,19 @@ jobs:
             fi
           done
 
+          # Upload access rules (artifact whitelist + security headers)
+          echo "Uploading .htaccess..."
+          curl -sf --ssl-reqd -T ".github/deploy/update-server.htaccess" --user "$FTP_USER:$FTP_PASSWORD" \
+            "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/.htaccess" --ftp-create-dirs
+
           # Upload FTP latest.json
           echo "Uploading latest.json..."
           curl -s --ssl-reqd -T "artifacts/ftp-latest.json" --user "$FTP_USER:$FTP_PASSWORD" \
             "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/latest.json" --ftp-create-dirs
+
+          # A broken .htaccess turns every request into a 500; fail loudly instead of silently breaking updates
+          curl -sfI "https://$DEPLOY_API_URL/latest.json" > /dev/null \
+            || { echo "::error::latest.json is not reachable after deploy, check .htaccess"; exit 1; }
 
           echo "Update server deployment complete: https://$DEPLOY_API_URL/latest.json"
 
