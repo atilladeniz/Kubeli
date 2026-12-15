@@ -582,7 +582,7 @@ mod tests {
 
     #[tokio::test]
     async fn oidc_client_uses_the_same_proxy_handling_as_the_default_client() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut config = Config::new("https://cluster.test".parse().unwrap());
         config.proxy_url = Some("http://proxy.test:8080".parse().unwrap());
 
@@ -602,7 +602,7 @@ mod tests {
     // fails with "requires the disabled feature kube/socks5".
     #[tokio::test]
     async fn oidc_client_uses_the_same_socks5_proxy_handling_as_the_default_client() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut config = Config::new("https://cluster.test".parse().unwrap());
         config.proxy_url = Some("socks5://proxy.test:1080".parse().unwrap());
 
@@ -620,7 +620,7 @@ mod tests {
 
     #[tokio::test]
     async fn oidc_client_retries_transient_server_errors() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind test server");
@@ -684,7 +684,7 @@ mod tests {
     /// injected header. The request must go out with the injector's token.
     #[tokio::test]
     async fn oidc_client_ignores_the_kubeconfigs_unrunnable_exec_plugin() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind test server");
@@ -784,7 +784,7 @@ users:
     #[tokio::test]
     async fn failed_connection_test_can_be_cleared() {
         // Client creation needs a rustls provider (installed at app startup)
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let manager = KubeClientManager::new();
         // init succeeds (no I/O yet) even though nothing listens on port 1
         manager
@@ -866,7 +866,7 @@ users:
     // readers and asserts every observed snapshot is self-consistent.
     #[tokio::test]
     async fn get_connection_never_pairs_client_with_a_foreign_context() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let manager = Arc::new(KubeClientManager::new());
 
         // Nothing connected: no pair to hand out.

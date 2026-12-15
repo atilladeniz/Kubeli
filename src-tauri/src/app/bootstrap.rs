@@ -70,7 +70,7 @@ fn configure_linux_webview() {
 }
 
 pub fn install_rustls_provider() {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .expect("Failed to install rustls crypto provider");
 }
