@@ -160,7 +160,7 @@ async fn capture_one_request() -> (std::net::SocketAddr, tokio::task::JoinHandle
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the local Dex dev stack — run via `make oidc-e2e`"]
 async fn full_native_flow_and_mid_stream_refresh_against_real_dex() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let config = dev_stack_config();
     let state = Arc::new(OidcState::default());
     state.remember_config(&config);

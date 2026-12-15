@@ -61,7 +61,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "linux-
 sha2 = "0.11"
 
 # Cryptography & Security
-rustls = { version = "0.23", features = ["ring"] }
+rustls = { version = "0.23", features = ["aws_lc_rs"] }
 secrecy = "0.10"
 
 # Utilities

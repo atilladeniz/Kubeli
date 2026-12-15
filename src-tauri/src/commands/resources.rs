@@ -6050,7 +6050,7 @@ mod tests {
         // into every get_pod payload. They must stay unresolved until the user
         // explicitly calls reveal_env_var. The client points at an unroutable
         // address - if this test hangs or errors, the secret arm hit the API.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let config = kube::Config::new("http://127.0.0.1:1".parse().unwrap());
         let client = kube::Client::try_from(config).expect("client");
 
