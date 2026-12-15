@@ -259,8 +259,10 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
     snoozeUpdate();
   }, [snoozeUpdate]);
 
-  // Get autoInstallUpdates setting from UI store
+  // Get update settings from UI store
+  const autoCheckUpdates = useUIStore((state) => state.settings.autoCheckUpdates);
   const autoInstallUpdates = useUIStore((state) => state.settings.autoInstallUpdates);
+  const shouldAutoCheck = autoCheck && autoCheckUpdates;
 
   // DEV: Auto-trigger download when simulated update is detected and autoInstallUpdates is enabled
   useEffect(() => {
@@ -311,7 +313,7 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
   useEffect(() => {
     // Check store directly to avoid stale closure
     const alreadyChecked = useUpdaterStore.getState().hasAutoChecked;
-    if (!autoCheck || alreadyChecked) return;
+    if (!shouldAutoCheck || alreadyChecked) return;
 
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -356,11 +358,11 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [autoCheck, autoInstall, autoInstallUpdates, checkForUpdates, downloadAndInstall, isTauriReady, setHasAutoChecked]);
+  }, [shouldAutoCheck, autoInstall, autoInstallUpdates, checkForUpdates, downloadAndInstall, isTauriReady, setHasAutoChecked]);
 
   // Interval checking
   useEffect(() => {
-    if (checkInterval <= 0) return;
+    if (!shouldAutoCheck || checkInterval <= 0) return;
 
     const intervalId = setInterval(() => {
       if (isTauriReady()) {
@@ -369,7 +371,7 @@ export function useUpdater(options: UseUpdaterOptions = {}) {
     }, checkInterval);
 
     return () => clearInterval(intervalId);
-  }, [checkInterval, checkForUpdates, isTauriReady]);
+  }, [shouldAutoCheck, checkInterval, checkForUpdates, isTauriReady]);
 
   return {
     checking,

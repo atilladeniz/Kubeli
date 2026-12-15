@@ -138,6 +138,21 @@ export function GeneralTab() {
       <Separator />
 
       <SettingSection
+        title={t("autoCheckUpdates.title")}
+        description={t("autoCheckUpdates.description")}
+      >
+        <Switch
+          aria-label={t("autoCheckUpdates.title")}
+          checked={settings.autoCheckUpdates}
+          onCheckedChange={(checked) =>
+            updateSettings({ autoCheckUpdates: checked })
+          }
+        />
+      </SettingSection>
+
+      <Separator />
+
+      <SettingSection
         title={t("autoInstallUpdates.title")}
         description={t("autoInstallUpdates.description")}
       >

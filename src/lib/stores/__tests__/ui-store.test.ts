@@ -295,6 +295,7 @@ describe("UIStore", () => {
       expect(defaultSettings.vibrancyLevel).toBe("standard");
       expect(defaultSettings.refreshInterval).toBe(30);
       expect(defaultSettings.portForwardOpenBrowser).toBe("ask");
+      expect(defaultSettings.autoCheckUpdates).toBe(true);
       expect(defaultSettings.autoInstallUpdates).toBe(false);
       expect(defaultSettings.logRetentionLines).toBe(5000);
       expect(defaultSettings.logShowTimestamps).toBe(true);
