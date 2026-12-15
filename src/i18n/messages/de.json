@@ -1130,13 +1130,7 @@
     "resetColumns": "Layout zurücksetzen",
     "resizeColumn": "Ziehen zum Anpassen, Doppelklick passt an den Inhalt an",
     "columnsHint": "Spaltenköpfe ziehen zum Verschieben",
-    "columnsCustomized": "Spalten (angepasst)",
-    "showingRange": "{start}–{end} von {total}",
-    "rowsPerPage": "Zeilen",
-    "firstPage": "Erste Seite",
-    "previousPage": "Vorherige Seite",
-    "nextPage": "Nächste Seite",
-    "lastPage": "Letzte Seite"
+    "columnsCustomized": "Spalten (angepasst)"
   },
   "resourceDetail": {
     "overview": "Übersicht",

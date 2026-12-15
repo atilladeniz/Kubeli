@@ -1,6 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { ResourceList } from "../ResourceList";
-import { getVisiblePages } from "../components/ResourceListPagination";
 import type { Column } from "../types";
 import { useTableColumnsStore } from "@/lib/stores/table-columns-store";
 
@@ -264,19 +263,16 @@ describe("ResourceList hiding the sort column", () => {
   });
 });
 
-describe("ResourceList pagination", () => {
-  afterEach(() => {
-    mockSearchQuery = "";
-    useTableColumnsStore.setState({ tables: {} });
-  });
-
-  const manyItems: TestItem[] = Array.from({ length: 120 }, (_, i) => ({
+describe("ResourceList large lists", () => {
+  const manyItems: TestItem[] = Array.from({ length: 1200 }, (_, i) => ({
     uid: `uid-${i + 1}`,
     name: `pod-${i + 1}`,
     labels: {},
   }));
 
-  it("paginates 50 items per page by default and navigates between pages", () => {
+  // The table virtualizes rows itself, so the list must hand it every
+  // filtered item instead of slicing pages.
+  it("passes every item to the table without paging", () => {
     render(
       <ResourceList
         title="Pods"
@@ -289,77 +285,9 @@ describe("ResourceList pagination", () => {
       />
     );
 
-    const rowsPage1 = screen.getAllByTestId("row");
-    expect(rowsPage1).toHaveLength(50);
-    expect(rowsPage1[0]).toHaveTextContent("uid-1");
-    expect(rowsPage1[49]).toHaveTextContent("uid-50");
-
-    fireEvent.click(screen.getByRole("button", { name: "resourceList.nextPage" }));
-    const rowsPage2 = screen.getAllByTestId("row");
-    expect(rowsPage2).toHaveLength(50);
-    expect(rowsPage2[0]).toHaveTextContent("uid-51");
-
-    fireEvent.click(screen.getByRole("button", { name: "resourceList.lastPage" }));
-    const rowsPage3 = screen.getAllByTestId("row");
-    expect(rowsPage3).toHaveLength(20);
-    expect(rowsPage3[0]).toHaveTextContent("uid-101");
-    expect(rowsPage3[19]).toHaveTextContent("uid-120");
-  });
-
-  it("shows all rows when pageSize is set to 0 (All)", () => {
-    useTableColumnsStore.setState({
-      tables: { pods: { order: [], hidden: [], widths: {}, pageSize: 0 } },
-    });
-
-    render(
-      <ResourceList
-        title="Pods"
-        data={manyItems}
-        columns={columnsWithAccessor}
-        isLoading={false}
-        error={null}
-        onRefresh={jest.fn()}
-        getRowKey={(item) => item.uid}
-      />
-    );
-
-    expect(screen.getAllByTestId("row")).toHaveLength(120);
-  });
-
-  it("resets to page 1 when search query changes", () => {
-    const { rerender } = render(
-      <ResourceList
-        title="Pods"
-        data={manyItems}
-        columns={columnsWithAccessor}
-        isLoading={false}
-        error={null}
-        onRefresh={jest.fn()}
-        getRowKey={(item) => item.uid}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "resourceList.nextPage" }));
-    expect(screen.getAllByTestId("row")[0]).toHaveTextContent("uid-51");
-
-    mockSearchQuery = "pod-1";
-    rerender(
-      <ResourceList
-        title="Pods"
-        data={manyItems}
-        columns={columnsWithAccessor}
-        isLoading={false}
-        error={null}
-        onRefresh={jest.fn()}
-        getRowKey={(item) => item.uid}
-      />
-    );
-
-    expect(screen.getAllByTestId("row")[0]).toHaveTextContent("uid-1");
-  });
-
-  it("builds compact ellipsis page numbers for large page counts", () => {
-    expect(getVisiblePages(1, 5)).toEqual([1, 2, 3, 4, 5]);
-    expect(getVisiblePages(6, 12)).toEqual([1, "ellipsis", 5, 6, 7, "ellipsis", 12]);
+    const rows = screen.getAllByTestId("row");
+    expect(rows).toHaveLength(1200);
+    expect(rows[1199]).toHaveTextContent("uid-1200");
+    expect(screen.queryByTestId("resource-list-pagination")).toBeNull();
   });
 });
