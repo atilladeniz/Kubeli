@@ -181,7 +181,7 @@ astro-public: astro-build ## Build and deploy landing page to FTP
 	echo "$(CYAN)Uploading to $$DEPLOY_LANDING_URL...$(RESET)"; \
 	cd web/dist && for file in $$(find . -type f); do \
 		echo "  Uploading: $$file"; \
-		curl -s --ftp-create-dirs -T "$$file" --user "$$FTP_USER:$$FTP_PASSWORD" "ftp://$$FTP_HOST$$DEPLOY_LANDING_FTP_PATH/$$file"; \
+		curl -sf --ssl-reqd --ftp-create-dirs -T "$$file" --user "$$FTP_WEB_USER:$$FTP_WEB_PASSWORD" "ftp://$$FTP_HOST/$$file"; \
 	done; \
 	echo "$(GREEN)✓ Landing page deployed to https://$$DEPLOY_LANDING_URL$(RESET)"
 

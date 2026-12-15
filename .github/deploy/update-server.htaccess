@@ -1,0 +1,25 @@
+# Uploaded to the root of the FTP_UPDATES account by publish.yml on every release.
+# Serves only update artifacts; anything else (php, html, stray files) is 403.
+
+<FilesMatch ".">
+  Require all denied
+</FilesMatch>
+<FilesMatch "^(latest\.json|.+\.(tar\.gz|sig|exe|AppImage))$">
+  Require all granted
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  # Never let clients or proxies serve a stale latest.json
+  Header set Cache-Control "no-cache, no-store, must-revalidate"
+  Header set Pragma "no-cache"
+  Header set Expires 0
+
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "no-referrer"
+  # The Tauri updater fetches outside the browser and needs no write methods.
+  Header always unset Access-Control-Allow-Headers
+  Header unset Access-Control-Allow-Headers
+  Header always unset Access-Control-Allow-Methods
+  Header set Access-Control-Allow-Methods "GET, OPTIONS"
+</IfModule>

@@ -518,9 +518,8 @@ jobs:
       - name: Deploy to FTP (update server)
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_USER: ${{ secrets.FTP_USER }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          DEPLOY_API_FTP_PATH: ${{ secrets.DEPLOY_API_FTP_PATH }}
+          FTP_USER: ${{ secrets.FTP_UPDATES_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_UPDATES_PASSWORD }}
           DEPLOY_API_URL: ${{ secrets.DEPLOY_API_URL }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -530,7 +529,7 @@ jobs:
               BASENAME=$(basename "$f")
               echo "Uploading $BASENAME to update server..."
               curl -s --ssl-reqd -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
-                "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/$BASENAME" --ftp-create-dirs
+                "ftp://$FTP_HOST/$BASENAME" --ftp-create-dirs
             fi
           done
 
@@ -540,7 +539,7 @@ jobs:
               BASENAME=$(basename "$f")
               echo "Uploading $BASENAME to update server..."
               curl -s --ssl-reqd -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
-                "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/$BASENAME" --ftp-create-dirs
+                "ftp://$FTP_HOST/$BASENAME" --ftp-create-dirs
             fi
           done
 
@@ -550,23 +549,31 @@ jobs:
               BASENAME=$(basename "$f")
               echo "Uploading $BASENAME to update server..."
               curl -s --ssl-reqd -T "$f" --user "$FTP_USER:$FTP_PASSWORD" \
-                "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/$BASENAME" --ftp-create-dirs
+                "ftp://$FTP_HOST/$BASENAME" --ftp-create-dirs
             fi
           done
+
+          # Upload access rules (artifact whitelist + security headers)
+          echo "Uploading .htaccess..."
+          curl -sf --ssl-reqd -T ".github/deploy/update-server.htaccess" --user "$FTP_USER:$FTP_PASSWORD" \
+            "ftp://$FTP_HOST/.htaccess" --ftp-create-dirs
 
           # Upload FTP latest.json
           echo "Uploading latest.json..."
           curl -s --ssl-reqd -T "artifacts/ftp-latest.json" --user "$FTP_USER:$FTP_PASSWORD" \
-            "ftp://$FTP_HOST$DEPLOY_API_FTP_PATH/latest.json" --ftp-create-dirs
+            "ftp://$FTP_HOST/latest.json" --ftp-create-dirs
+
+          # A broken .htaccess turns every request into a 500; fail loudly instead of silently breaking updates
+          curl -sfI "https://$DEPLOY_API_URL/latest.json" > /dev/null \
+            || { echo "::error::latest.json is not reachable after deploy, check .htaccess"; exit 1; }
 
           echo "Update server deployment complete: https://$DEPLOY_API_URL/latest.json"
 
       - name: Deploy download artifacts to FTP
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_USER: ${{ secrets.FTP_USER }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          DEPLOY_LANDING_FTP_PATH: ${{ secrets.DEPLOY_LANDING_FTP_PATH }}
+          FTP_USER: ${{ secrets.FTP_WEB_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_WEB_PASSWORD }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           # macOS DMG
@@ -575,9 +582,9 @@ jobs:
             BASENAME=$(basename "$DMG")
             echo "Uploading $BASENAME (versioned + latest)..."
             curl -s --ssl-reqd -T "$DMG" --user "$FTP_USER:$FTP_PASSWORD" \
-              "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$BASENAME" --ftp-create-dirs
+              "ftp://$FTP_HOST/$BASENAME" --ftp-create-dirs
             curl -s --ssl-reqd -T "$DMG" --user "$FTP_USER:$FTP_PASSWORD" \
-              "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/Kubeli_latest.dmg" --ftp-create-dirs
+              "ftp://$FTP_HOST/Kubeli_latest.dmg" --ftp-create-dirs
           fi
 
           # Windows EXE — prefer signed version for direct downloads
@@ -588,9 +595,9 @@ jobs:
             BASENAME=$(basename "$EXE")
             echo "Uploading $BASENAME (versioned + latest)..."
             curl -s --ssl-reqd -T "$EXE" --user "$FTP_USER:$FTP_PASSWORD" \
-              "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$BASENAME" --ftp-create-dirs
+              "ftp://$FTP_HOST/$BASENAME" --ftp-create-dirs
             curl -s --ssl-reqd -T "$EXE" --user "$FTP_USER:$FTP_PASSWORD" \
-              "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/Kubeli_latest_x64-setup.exe" --ftp-create-dirs
+              "ftp://$FTP_HOST/Kubeli_latest_x64-setup.exe" --ftp-create-dirs
           fi
 
           # Linux AppImages — both variants, each with its own "latest" alias.
@@ -604,9 +611,9 @@ jobs:
             ')
             echo "Uploading $BASENAME (versioned + $ALIAS)..."
             curl -s --ssl-reqd -T "$APPIMAGE" --user "$FTP_USER:$FTP_PASSWORD" \
-              "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$BASENAME" --ftp-create-dirs
+              "ftp://$FTP_HOST/$BASENAME" --ftp-create-dirs
             curl -s --ssl-reqd -T "$APPIMAGE" --user "$FTP_USER:$FTP_PASSWORD" \
-              "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$ALIAS" --ftp-create-dirs
+              "ftp://$FTP_HOST/$ALIAS" --ftp-create-dirs
           done
 
           echo "Landing page deployment complete"
@@ -637,13 +644,12 @@ jobs:
         if: ${{ env.GPG_SIGNING_KEY != '' }}
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_USER: ${{ secrets.FTP_USER }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          DEPLOY_LANDING_FTP_PATH: ${{ secrets.DEPLOY_LANDING_FTP_PATH }}
+          FTP_USER: ${{ secrets.FTP_WEB_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_WEB_PASSWORD }}
         run: |
           upload() {
             curl -sf --ssl-reqd -T "$1" --user "$FTP_USER:$FTP_PASSWORD" \
-              "ftp://$FTP_HOST$DEPLOY_LANDING_FTP_PATH/$1" --ftp-create-dirs
+              "ftp://$FTP_HOST/$1" --ftp-create-dirs
           }
 
           cd linux-repos
@@ -686,12 +692,12 @@ jobs:
         uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
         with:
           server: ${{ secrets.FTP_HOST }}
-          username: ${{ secrets.FTP_USER }}
-          password: ${{ secrets.FTP_PASSWORD }}
+          username: ${{ secrets.FTP_WEB_USER }}
+          password: ${{ secrets.FTP_WEB_PASSWORD }}
           protocol: ftps
           security: strict
           local-dir: web/dist/
-          server-dir: ${{ secrets.DEPLOY_LANDING_FTP_PATH }}/
+          server-dir: ./
 
       - name: Publish release
         env:
