@@ -95,12 +95,12 @@ jobs:
         uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
         with:
           server: ${{ secrets.FTP_HOST }}
-          username: ${{ secrets.FTP_USER }}
-          password: ${{ secrets.FTP_PASSWORD }}
+          username: ${{ secrets.FTP_WEB_USER }}
+          password: ${{ secrets.FTP_WEB_PASSWORD }}
           protocol: ftps
           security: strict
           local-dir: dist/
-          server-dir: ${{ secrets.DEPLOY_LANDING_FTP_PATH }}/
+          server-dir: ./
 
   tauri-versions:
     name: Tauri Version Sync
