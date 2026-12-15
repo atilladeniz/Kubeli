@@ -7,7 +7,8 @@ use kube::api::{Api, ListParams, PartialObjectMeta};
 use kube::ResourceExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{command, State};
 
 /// Node types for the resource diagram
@@ -437,6 +438,16 @@ fn extract_netpol_source_namespaces(np: &NetworkPolicy, current_ns: &str) -> Vec
 const GRAPH_LIST_PAGE_LIMIT: u32 = 500;
 const GRAPH_LIST_TIMEOUT: Duration = Duration::from_secs(20);
 
+fn is_expired_continue(e: &kube::Error) -> bool {
+    matches!(e, kube::Error::Api(resp) if resp.code == 410)
+}
+
+/// ExternalName Services across the cluster, per context. Listing every
+/// Service on each diagram fetch is expensive on large clusters, and these
+/// only feed the inbound cross-namespace edges, so a minute-old view is fine.
+const EXTERNAL_SVC_TTL: Duration = Duration::from_secs(60);
+static EXTERNAL_SVC_CACHE: Mutex<Option<(String, Instant, Vec<Service>)>> = Mutex::new(None);
+
 async fn list_paginated<K>(api: &Api<K>, label: &str) -> Result<Vec<K>, String>
 where
     K: kube::Resource + Clone + serde::de::DeserializeOwned + std::fmt::Debug,
@@ -444,15 +455,26 @@ where
 {
     let mut out = Vec::new();
     let mut continue_token: Option<String> = None;
+    let mut restarted = false;
     loop {
         let mut lp = ListParams::default().limit(GRAPH_LIST_PAGE_LIMIT);
         if let Some(token) = &continue_token {
             lp = lp.continue_token(token);
         }
-        let list = tokio::time::timeout(GRAPH_LIST_TIMEOUT, api.list(&lp))
+        let list = match tokio::time::timeout(GRAPH_LIST_TIMEOUT, api.list(&lp))
             .await
             .map_err(|_| format!("{label}: timed out after {}s", GRAPH_LIST_TIMEOUT.as_secs()))?
-            .map_err(|e| format!("{label}: {e}"))?;
+        {
+            Ok(list) => list,
+            // The continue token expired between pages (410 Gone): start over once.
+            Err(e) if is_expired_continue(&e) && continue_token.is_some() && !restarted => {
+                restarted = true;
+                continue_token = None;
+                out.clear();
+                continue;
+            }
+            Err(e) => return Err(format!("{label}: {e}")),
+        };
         continue_token = list.metadata.continue_.clone().filter(|t| !t.is_empty());
         out.extend(list.items);
         if continue_token.is_none() {
@@ -472,15 +494,26 @@ where
 {
     let mut out = Vec::new();
     let mut continue_token: Option<String> = None;
+    let mut restarted = false;
     loop {
         let mut lp = ListParams::default().limit(GRAPH_LIST_PAGE_LIMIT);
         if let Some(token) = &continue_token {
             lp = lp.continue_token(token);
         }
-        let list = tokio::time::timeout(GRAPH_LIST_TIMEOUT, api.list_metadata(&lp))
+        let list = match tokio::time::timeout(GRAPH_LIST_TIMEOUT, api.list_metadata(&lp))
             .await
             .map_err(|_| format!("{label}: timed out after {}s", GRAPH_LIST_TIMEOUT.as_secs()))?
-            .map_err(|e| format!("{label}: {e}"))?;
+        {
+            Ok(list) => list,
+            // The continue token expired between pages (410 Gone): start over once.
+            Err(e) if is_expired_continue(&e) && continue_token.is_some() && !restarted => {
+                restarted = true;
+                continue_token = None;
+                out.clear();
+                continue;
+            }
+            Err(e) => return Err(format!("{label}: {e}")),
+        };
         continue_token = list.metadata.continue_.clone().filter(|t| !t.is_empty());
         out.extend(list.items);
         if continue_token.is_none() {
@@ -1176,19 +1209,45 @@ pub async fn generate_resource_graph(
 
     // Optional fast check for ExternalName services in other namespaces pointing into ours.
     // Silently ignored if RBAC forbids cluster-wide service listing.
+    let context = state.k8s.get_current_context().await.unwrap_or_default();
     let cluster_svc_future = async {
         if namespaces.is_empty() {
-            Vec::new()
-        } else {
-            let svc_api: Api<Service> = Api::all(client.clone());
-            tokio::time::timeout(
-                Duration::from_secs(5),
-                list_paginated(&svc_api, "ClusterServices"),
-            )
-            .await
-            .ok()
-            .and_then(|res| res.ok())
-            .unwrap_or_default()
+            return Vec::new();
+        }
+        if let Ok(cache) = EXTERNAL_SVC_CACHE.lock() {
+            if let Some((ctx, at, svcs)) = cache.as_ref() {
+                if *ctx == context && at.elapsed() < EXTERNAL_SVC_TTL {
+                    return svcs.clone();
+                }
+            }
+        }
+        let svc_api: Api<Service> = Api::all(client.clone());
+        match tokio::time::timeout(
+            Duration::from_secs(5),
+            list_paginated(&svc_api, "ClusterServices"),
+        )
+        .await
+        {
+            Ok(Ok(all)) => {
+                let external: Vec<Service> = all
+                    .into_iter()
+                    .filter(|s| {
+                        s.spec.as_ref().and_then(|sp| sp.type_.as_deref()) == Some("ExternalName")
+                    })
+                    .collect();
+                if let Ok(mut cache) = EXTERNAL_SVC_CACHE.lock() {
+                    *cache = Some((context.clone(), Instant::now(), external.clone()));
+                }
+                external
+            }
+            Ok(Err(e)) => {
+                tracing::debug!("Skipping cross-namespace ExternalName lookup: {e}");
+                Vec::new()
+            }
+            Err(_) => {
+                tracing::warn!("Cross-namespace ExternalName lookup timed out after 5s");
+                Vec::new()
+            }
         }
     };
 
@@ -1249,6 +1308,20 @@ mod tests {
     use k8s_openapi::api::core::v1::{ContainerStatus, PodStatus};
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn expired_continue_token_is_detected_as_410() {
+        let gone = kube::Error::Api(Box::new(kube::core::Status {
+            code: 410,
+            ..Default::default()
+        }));
+        let forbidden = kube::Error::Api(Box::new(kube::core::Status {
+            code: 403,
+            ..Default::default()
+        }));
+        assert!(is_expired_continue(&gone));
+        assert!(!is_expired_continue(&forbidden));
+    }
 
     #[test]
     fn test_btree_to_hashmap_with_data() {

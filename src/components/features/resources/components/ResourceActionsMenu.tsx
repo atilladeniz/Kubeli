@@ -24,8 +24,10 @@ const slots: MenuSlots = {
 
 export function ResourceActionsMenu({
   getItems,
+  className,
 }: {
   getItems: () => ContextMenuItemDef[];
+  className?: string;
 }) {
   // Lazy like the row context menu: items are only built once the menu opens,
   // so getItems() is never called during plain row rendering.
@@ -36,6 +38,7 @@ export function ResourceActionsMenu({
         <Button
           variant="ghost"
           size="icon-sm"
+          className={className}
           aria-label="Actions"
           onClick={(e) => e.stopPropagation()}
         >

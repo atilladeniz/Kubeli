@@ -352,6 +352,11 @@ interface DiagramState {
   nodes: DiagramNode[];
   edges: GraphEdge[];
   namespaceCache: Record<string, CachedNamespaceGraph>;
+  /** Cluster context the graph and cache belong to. */
+  graphContext: string | null;
+  /** Bumped whenever the graph is cleared; in-flight fetches from an older
+   *  generation (e.g. the previous cluster) are dropped when they resolve. */
+  graphGeneration: number;
 
   // UI state (in-memory only: persists across page navigation until app restart)
   selectedNamespaces: string[];
@@ -379,7 +384,15 @@ interface DiagramState {
   toggleNodeTypeFilter: (nodeType: string) => void;
   resetFilters: () => void;
   clearGraph: () => void;
+  /** Tie the graph to a cluster context; clears it when the context changes.
+   *  Returns true if it was cleared. */
+  bindContext: (context: string | null) => boolean;
 }
+
+// Namespace expands still in flight. Only the last one to finish writes the
+// combined cache entry and ends the loading state, so an expand that returns
+// early can't cache or show a graph that is missing a namespace still loading.
+let pendingExpands = 0;
 
 const ALL_NODE_TYPES = new Set([
   "namespace",
@@ -394,6 +407,8 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
   nodes: [],
   edges: [],
   namespaceCache: {},
+  graphContext: null,
+  graphGeneration: 0,
   selectedNamespaces: [],
   isLoading: false,
   error: null,
@@ -405,10 +420,12 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
   fetchGraph: async (namespaces?: string[]) => {
     const targetNamespaces = namespaces ?? get().selectedNamespaces;
     const cacheKey = namespaceCacheKey(targetNamespaces);
+    const generation = get().graphGeneration;
 
     set({ isLoading: true, error: null });
     try {
       const data: GraphData = await generateResourceGraph(targetNamespaces);
+      if (get().graphGeneration !== generation) return;
 
       const prevNodes =
         cacheKey && get().namespaceCache[cacheKey]
@@ -462,6 +479,7 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
         };
       });
     } catch (e) {
+      if (get().graphGeneration !== generation) return;
       set((state) => {
         const currentKey = namespaceCacheKey(state.selectedNamespaces);
         const isCurrentTarget =
@@ -489,30 +507,25 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
     const combinedKey = namespaceCacheKey(nextNamespaces);
     const cachedCombined = combinedKey ? get().namespaceCache[combinedKey] : undefined;
 
-    if (cachedCombined) {
-      set({
-        selectedNamespaces: nextNamespaces,
-        selectedNodeId: null,
-        nodes: cachedCombined.nodes,
-        edges: cachedCombined.edges,
-        error: cachedCombined.error,
-        isLoading: false,
-      });
-      return;
-    }
+    const generation = get().graphGeneration;
 
-    // Add namespace to the toolbar immediately while keeping existing nodes visible
+    // A cached combined graph shows instantly; the namespace is still
+    // refreshed below so the cache never stands in for live data.
     set({
       selectedNamespaces: nextNamespaces,
       selectedNodeId: null,
       isLoading: true,
       error: null,
+      ...(cachedCombined && {
+        nodes: cachedCombined.nodes,
+        edges: cachedCombined.edges,
+      }),
     });
 
     // If single-ns cache exists for `namespace`, merge it immediately so the user
     // sees the connected graph right away, then still refresh `namespace` in background.
     const cachedSingle = get().namespaceCache[namespace];
-    if (cachedSingle) {
+    if (cachedSingle && !cachedCombined) {
       set((state) => {
         const merged = mergeNamespaceGraph(
           state.nodes,
@@ -528,9 +541,12 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
       });
     }
 
+    pendingExpands += 1;
     try {
       const incoming = await generateResourceGraph([namespace]);
+      if (get().graphGeneration !== generation) return;
       const incomingErr = buildPartialRbacError(incoming.errors);
+      const lastPending = pendingExpands === 1;
 
       set((state) => {
         // Guard: if user switched away or removed this namespace while loading, only cache single ns
@@ -557,7 +573,7 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
           incoming
         );
         const key = namespaceCacheKey(state.selectedNamespaces);
-        if (key) {
+        if (key && lastPending) {
           nextCache = writeNamespaceCache(nextCache, key, {
             nodes: merged.nodes,
             edges: merged.edges,
@@ -570,16 +586,19 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
           nodes: merged.nodes,
           edges: merged.edges,
           namespaceCache: nextCache,
-          isLoading: false,
+          isLoading: !lastPending,
           error: incomingErr,
         };
       });
     } catch (e) {
+      if (get().graphGeneration !== generation) return;
       // Keep existing graph intact if fetching the new namespace fails
       set({
         error: toKubeliError(e),
-        isLoading: false,
+        isLoading: pendingExpands > 1,
       });
+    } finally {
+      pendingExpands -= 1;
     }
   },
 
@@ -707,7 +726,8 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
   },
 
   clearGraph: () => {
-    set({
+    set((state) => ({
+      graphGeneration: state.graphGeneration + 1,
       nodes: [],
       edges: [],
       namespaceCache: {},
@@ -716,6 +736,14 @@ export const useDiagramStore = create<DiagramState>((set, get) => ({
       selectedNodeId: null,
       searchQuery: "",
       highlightedNodeIds: new Set(),
-    });
+      isLoading: false,
+    }));
+  },
+
+  bindContext: (context) => {
+    if (get().graphContext === context) return false;
+    get().clearGraph();
+    set({ graphContext: context });
+    return true;
   },
 }));

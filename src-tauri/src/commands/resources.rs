@@ -55,12 +55,25 @@ where
 
     let mut items = Vec::new();
     let mut continue_token: Option<String> = None;
+    let mut restarted = false;
     loop {
         let mut params = base_params.clone().limit(DEFAULT_LIST_PAGE_SIZE);
         if let Some(token) = &continue_token {
             params = params.continue_token(token);
         }
-        let list = api.list(&params).await?;
+        let list = match api.list(&params).await {
+            Ok(list) => list,
+            // The continue token expired between pages (410 Gone): start over once.
+            Err(kube::Error::Api(resp))
+                if resp.code == 410 && continue_token.is_some() && !restarted =>
+            {
+                restarted = true;
+                continue_token = None;
+                items.clear();
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         continue_token = list.metadata.continue_.clone().filter(|t| !t.is_empty());
         items.extend(list.items);
         if continue_token.is_none() {

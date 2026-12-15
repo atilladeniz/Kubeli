@@ -34,7 +34,7 @@ Ingress (ResourceNode) ──routes──▶ Service (ResourceNode) ──select
 
 ## Viewport Behavior
 
-- **defaultViewport**: `{ x: 90, y: 70, zoom: 0.7 }` - stable starting point
+- **defaultViewport**: `{ x: 90, y: 70, zoom: 0.75 }` - stable starting point
 - **No fitView on navigation**: Component uses defaultViewport when mounted
 - **No fitView on refresh**: Keeps current viewport position
 - **translateExtent**: Limits panning to node bounds + 500px padding

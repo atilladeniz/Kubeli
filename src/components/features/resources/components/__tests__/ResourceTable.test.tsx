@@ -151,6 +151,43 @@ describe("ResourceTable virtualization", () => {
   });
 });
 
+describe("ResourceTable pinned actions", () => {
+  // Regression: the pinned column replaced the actions menu, so views with
+  // only row actions (Events, Leases) lost every visible action.
+  it("shows the actions menu when a view only has context menu items", () => {
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(2)}
+        contextMenuItems={() => [{ label: "Delete", onClick: jest.fn() }]}
+      />
+    );
+    const cells = container.querySelectorAll("td[data-pinned-actions]");
+    expect(cells.length).toBe(2);
+    expect(cells[0].querySelector("button[aria-label='Actions']")).not.toBeNull();
+  });
+
+  it("lets Enter on a pinned button act on that button, not the focused row", () => {
+    const onRowClick = jest.fn();
+    const onViewLogs = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(3)}
+        onRowClick={onRowClick}
+        onViewLogs={onViewLogs}
+      />
+    );
+    const grid = container.querySelector<HTMLElement>("[tabindex='0']")!;
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    const logsButton = container.querySelector<HTMLElement>(
+      "td[data-pinned-actions] button[aria-label='logs.viewLogs']"
+    )!;
+    fireEvent.keyDown(logsButton, { key: "Enter" });
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+});
+
 describe("ResourceTable first paint", () => {
   afterEach(() => {
     jest.useRealTimers();

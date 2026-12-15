@@ -187,6 +187,13 @@ export function useDiagramLayout(
       fallbackList: string[],
       forceReset: boolean,
     ) => {
+      // A different cluster (or the first one) invalidates the graph and the
+      // namespace cache, whose keys are namespace names shared across clusters.
+      const context = useClusterStore.getState().currentCluster?.context ?? null;
+      if (connected && useDiagramStore.getState().bindContext(context)) {
+        forceReset = true;
+      }
+
       if (!connected) {
         if (forceReset) {
           resetCanvasState();
@@ -223,14 +230,18 @@ export function useDiagramLayout(
 
     let prevConnected = initialState.isConnected;
     let prevNamespaces = initialState.namespaces;
+    let prevContext = initialState.currentCluster?.context ?? null;
 
     const unsub = useClusterStore.subscribe((state) => {
       const connChanged = state.isConnected !== prevConnected;
       const nsListChanged = state.namespaces !== prevNamespaces;
+      const context = state.currentCluster?.context ?? null;
+      const contextChanged = context !== prevContext;
       prevConnected = state.isConnected;
       prevNamespaces = state.namespaces;
+      prevContext = context;
 
-      if (connChanged || nsListChanged) {
+      if (connChanged || nsListChanged || contextChanged) {
         queueMicrotask(() => {
           if (state.isConnected) {
             preloadLayoutWorker();

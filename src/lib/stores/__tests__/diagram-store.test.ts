@@ -36,6 +36,8 @@ describe("DiagramStore", () => {
       nodes: [],
       edges: [],
       namespaceCache: {},
+      graphContext: null,
+      graphGeneration: 0,
       selectedNamespaces: [],
       isLoading: false,
       error: null,
@@ -511,5 +513,65 @@ describe("DiagramStore", () => {
         expect.objectContaining({ source: "ns-empty", target: "svc-default-web" })
       );
     });
+  });
+});
+
+describe("DiagramStore cluster context", () => {
+  beforeEach(() => {
+    useDiagramStore.setState({
+      nodes: [],
+      edges: [],
+      namespaceCache: {},
+      graphContext: null,
+      graphGeneration: 0,
+      selectedNamespaces: [],
+      isLoading: false,
+      error: null,
+    });
+    mockGenerateResourceGraph.mockReset();
+  });
+
+  // Regression: cache keys are namespace names ("default"), which every
+  // cluster has, so switching clusters kept showing the old cluster's graph.
+  it("clears graph and namespace cache when the context changes", async () => {
+    mockGenerateResourceGraph.mockResolvedValue(mockGraphData);
+    useDiagramStore.getState().bindContext("cluster-a");
+    await act(async () => {
+      useDiagramStore.getState().setSelectedNamespaces(["default"]);
+      await useDiagramStore.getState().fetchGraph(["default"]);
+    });
+    expect(useDiagramStore.getState().nodes.length).toBeGreaterThan(0);
+    expect(useDiagramStore.getState().namespaceCache["default"]).toBeDefined();
+
+    expect(useDiagramStore.getState().bindContext("cluster-a")).toBe(false);
+    expect(useDiagramStore.getState().bindContext("cluster-b")).toBe(true);
+
+    const state = useDiagramStore.getState();
+    expect(state.nodes).toEqual([]);
+    expect(state.namespaceCache).toEqual({});
+    expect(state.selectedNamespaces).toEqual([]);
+  });
+
+  it("drops a fetch from the previous cluster that resolves after a switch", async () => {
+    let resolveOld: (value: typeof mockGraphData) => void = () => {};
+    mockGenerateResourceGraph.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOld = resolve;
+      })
+    );
+    useDiagramStore.getState().bindContext("cluster-a");
+    useDiagramStore.getState().setSelectedNamespaces(["default"]);
+    const pending = useDiagramStore.getState().fetchGraph(["default"]);
+
+    useDiagramStore.getState().bindContext("cluster-b");
+    useDiagramStore.setState({ selectedNamespaces: ["default"] });
+    await act(async () => {
+      resolveOld(mockGraphData);
+      await pending;
+    });
+
+    const state = useDiagramStore.getState();
+    expect(state.nodes).toEqual([]);
+    expect(state.namespaceCache).toEqual({});
   });
 });
