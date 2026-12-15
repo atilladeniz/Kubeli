@@ -35,8 +35,7 @@ fn update_tray_icon_via_tauri(is_dark: bool) {
         };
         if let Ok(icon) = tauri::image::Image::from_bytes(bytes) {
             if let Some(tray) = app_handle.tray_by_id("kubeli-tray") {
-                let _ = tray.set_icon(Some(icon));
-                let _ = tray.set_icon_as_template(true);
+                let _ = tray.set_icon_templated(Some(icon));
             }
         }
     }
