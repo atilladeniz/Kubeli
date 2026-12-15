@@ -1,4 +1,4 @@
-# Uploaded to DEPLOY_API_FTP_PATH by publish.yml on every release.
+# Uploaded to the root of the FTP_UPDATES account by publish.yml on every release.
 # Serves only update artifacts; anything else (php, html, stray files) is 403.
 
 <FilesMatch ".">
