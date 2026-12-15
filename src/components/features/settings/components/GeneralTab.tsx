@@ -158,6 +158,7 @@ export function GeneralTab() {
       >
         <Switch
           checked={settings.autoInstallUpdates}
+          disabled={!settings.autoCheckUpdates}
           onCheckedChange={(checked) =>
             updateSettings({ autoInstallUpdates: checked })
           }

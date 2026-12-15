@@ -25,7 +25,7 @@ export function UpdateChecker() {
     isSimulated,
     checkerDismissed,
     downloadComplete,
-  } = useUpdater({ checkInterval: UPDATE_CHECK_INTERVAL_MS });
+  } = useUpdater({ autoCheck: true, checkInterval: UPDATE_CHECK_INTERVAL_MS });
 
   const autoInstallUpdates = useUIStore((state) => state.settings.autoInstallUpdates);
 
