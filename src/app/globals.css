@@ -942,3 +942,18 @@ tr[data-focused="true"] > .pinned-actions-cell {
 .classic-dark tr[data-focused="true"] > .pinned-actions-cell {
   background-color: #282a36;
 }
+
+/* Virtualized table spacers: if rows can't keep up during a very fast scroll,
+   the gap shows row-shaped placeholders instead of empty space. */
+.virtual-row-skeleton {
+  background-image: linear-gradient(
+    to bottom,
+    transparent 14px,
+    color-mix(in oklch, var(--muted-foreground) 10%, transparent) 14px,
+    color-mix(in oklch, var(--muted-foreground) 10%, transparent) 26px,
+    transparent 26px
+  );
+  background-size: 40% 44px;
+  background-repeat: repeat-y;
+  background-position: 12px 0;
+}

@@ -377,6 +377,9 @@ export function ResourceTable<T>({
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: OVERSCAN,
+    // Render a window of rows on the very first pass instead of an empty
+    // table until the scroll element has been measured.
+    initialRect: { width: 0, height: typeof window === "undefined" ? 0 : window.innerHeight },
     // Rows are not all ROW_HEIGHT tall: cells like PodMetricsCell grow once
     // metrics arrive (usage bar, sparkline). With only the flat estimate the
     // total size is wrong, so scrolling far down lands past the real end and
@@ -398,7 +401,12 @@ export function ResourceTable<T>({
   const columnSignature = columns
     .map((c) => `${String(c.key)}=${c.label}`)
     .join("\u0000");
-  const measureEpoch = `${columnSignature}|${hasBulkActions}`;
+  // The first rows to render start a new epoch, so they are measured before
+  // paint. Otherwise a header-only first render (no data yet, or the
+  // virtualizer not knowing its viewport) fixes narrow widths and the real
+  // ones only land 150 ms later: the columns visibly jump.
+  const hasRenderedRows = virtualizer.getVirtualItems().length > 0;
+  const measureEpoch = `${columnSignature}|${hasBulkActions}|${hasRenderedRows}`;
   const measuredEpochRef = useRef<string | null>(null);
   const firstVirtualIndex = virtualizer.getVirtualItems()[0]?.index ?? 0;
   const virtualWindow = Math.floor(firstVirtualIndex / OVERSCAN);
@@ -642,6 +650,7 @@ export function ResourceTable<T>({
             <tr aria-hidden="true">
               <td
                 colSpan={columnCount}
+                className="virtual-row-skeleton"
                 style={{ height: paddingTop, padding: 0, border: 0 }}
               />
             </tr>
@@ -680,6 +689,7 @@ export function ResourceTable<T>({
             <tr aria-hidden="true">
               <td
                 colSpan={columnCount}
+                className="virtual-row-skeleton"
                 style={{ height: paddingBottom, padding: 0, border: 0 }}
               />
             </tr>
@@ -710,6 +720,7 @@ function measureAutoWidths<T>(
   // without this a table scrolled sideways jumps back on every update.
   const scroller = table.parentElement;
   const scrollLeft = scroller?.scrollLeft ?? 0;
+  const scrollTop = scroller?.scrollTop ?? 0;
   table.style.tableLayout = "fixed";
   table.style.width = "1px";
   table.style.minWidth = "0";
@@ -731,6 +742,9 @@ function measureAutoWidths<T>(
 
   heads.forEach((h, i) => (h.style.width = previous[i]));
   Object.assign(table.style, { tableLayout, width, minWidth });
-  if (scroller) scroller.scrollLeft = scrollLeft;
+  if (scroller) {
+    scroller.scrollLeft = scrollLeft;
+    scroller.scrollTop = scrollTop;
+  }
   return widths;
 }

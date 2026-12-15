@@ -151,6 +151,36 @@ describe("ResourceTable virtualization", () => {
   });
 });
 
+describe("ResourceTable first paint", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("sizes columns from real rows before the first paint", () => {
+    // Regression: the first pass rendered no rows (the virtualizer had not
+    // measured its viewport yet), so columns were sized from the header
+    // alone and only widened 150 ms later -- a visible jump.
+    jest.useFakeTimers();
+    jest
+      .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === "TD" && this.textContent?.startsWith("pod-")
+          ? 300
+          : 0;
+      });
+
+    const { container } = render(
+      <ResourceTable {...baseProps} data={makeItems(20)} />
+    );
+
+    const nameHead = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"]'
+    )!;
+    // No timers advanced: this is the width the user sees on first paint.
+    expect(parseInt(nameHead.style.width, 10)).toBeGreaterThanOrEqual(300);
+  });
+});
+
 describe("ResourceTable text selection", () => {
   afterEach(() => window.getSelection()?.removeAllRanges());
 
