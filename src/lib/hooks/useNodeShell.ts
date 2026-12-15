@@ -69,10 +69,14 @@ export function useNodeShell(
     // Disconnect any existing session first
     if (sessionIdRef.current) {
       await nodeShellCleanup(sessionIdRef.current).catch(console.error);
-      if (unlistenRef.current) {
-        unlistenRef.current();
-        unlistenRef.current = null;
-      }
+    }
+    // A "Closed" event clears sessionIdRef but leaves the listener in place, so
+    // drop it unconditionally. Otherwise every reconnect on the same tab id adds
+    // another listener on the same event and each byte of output is written once
+    // more (#590).
+    if (unlistenRef.current) {
+      unlistenRef.current();
+      unlistenRef.current = null;
     }
 
     const sessionId = sessionIdOverride || `node-shell-${nodeName}-${Date.now()}`;
