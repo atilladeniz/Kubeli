@@ -38,12 +38,27 @@ function getElk(): Promise<InstanceType<typeof ElkConstructor>> {
   return elkPromise;
 }
 
-// Node dimensions for leaf nodes (matching the new card-style design)
+/**
+ * Eagerly load and initialize the ELK Web Worker in the background so it is
+ * ready by the time Kubernetes graph data arrives from the Rust backend.
+ */
+export function preloadLayoutWorker(): void {
+  if (typeof Worker !== "undefined") {
+    void getElk();
+  }
+}
+
 const NODE_DIMENSIONS: Record<string, { width: number; height: number }> = {
   namespace: { width: 200, height: 60 },
+  ingress: { width: 210, height: 76 },
+  service: { width: 210, height: 76 },
+  external: { width: 210, height: 84 },
   deployment: { width: 200, height: 60 },
-  pod: { width: 200, height: 56 },
+  pod: { width: 205, height: 64 },
 };
+
+const TRACING_GROUP_PADDING = { top: 48, left: 16, bottom: 16, right: 16 };
+const NAMESPACE_TRACING_PADDING = { top: 56, left: 24, bottom: 24, right: 24 };
 
 // Padding inside group nodes
 const GROUP_PADDING = {
@@ -60,7 +75,7 @@ interface LayoutResult {
 
 export async function calculateLayout(
   nodes: GraphNode[],
-  _edges: GraphEdge[]
+  edges: GraphEdge[]
 ): Promise<LayoutResult> {
   const positions = new Map<string, { x: number; y: number }>();
   const sizes = new Map<string, { width: number; height: number }>();
@@ -71,8 +86,19 @@ export async function calculateLayout(
 
   const elk = await getElk();
 
-  // Separate nodes by type
   const namespaces = nodes.filter((n) => n.node_type === "namespace");
+  const hasTracingFeatures =
+    edges.length > 0 ||
+    nodes.some(
+      (n) =>
+        n.node_type === "ingress" ||
+        n.node_type === "service" ||
+        n.node_type === "external"
+    );
+
+  if (namespaces.length === 0 || hasTracingFeatures) {
+    return calculateTracingLayout(elk, nodes, edges, namespaces.length > 0);
+  }
   const deployments = nodes.filter((n) => n.node_type === "deployment");
   const pods = nodes.filter((n) => n.node_type === "pod");
 
@@ -290,4 +316,237 @@ export async function calculateLayout(
   }
 
   return { positions, sizes };
+}
+
+function getTracingPartition(
+  node: GraphNode,
+  inboundExternalIds: Set<string>
+): string {
+  switch (node.node_type) {
+    case "ingress":
+      return "0";
+    case "external":
+      return inboundExternalIds.has(node.id) ? "0" : "3";
+    case "service":
+      return "1";
+    default:
+      return "2";
+  }
+}
+
+/**
+ * Unified Left-to-Right hierarchical ELK layout for:
+ * - Single-namespace tracing (`Ingress -> Service -> Deployment(Pods) -> External`)
+ * - Multi-namespace tracing (`Namespace(Ingress -> Service -> Deployment(Pods))` + cross-ns edges)
+ */
+async function calculateTracingLayout(
+  elk: InstanceType<typeof ElkConstructor>,
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+  isMultiNamespace = false
+): Promise<LayoutResult> {
+  const positions = new Map<string, { x: number; y: number }>();
+  const sizes = new Map<string, { width: number; height: number }>();
+
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const childrenByParent = new Map<string, GraphNode[]>();
+  const topLevelNodes: GraphNode[] = [];
+
+  for (const node of nodes) {
+    if (node.parent_id && nodeIds.has(node.parent_id)) {
+      const list = childrenByParent.get(node.parent_id) || [];
+      list.push(node);
+      childrenByParent.set(node.parent_id, list);
+    } else {
+      topLevelNodes.push(node);
+    }
+  }
+
+  // External nodes with outgoing edges (and no incoming edges) represent inbound
+  // traffic from another namespace -> place on the left (partition 0).
+  const hasIncoming = new Set(edges.map((e) => e.target));
+  const hasOutgoing = new Set(edges.map((e) => e.source));
+  const inboundExternalIds = new Set(
+    nodes
+      .filter(
+        (n) =>
+          n.node_type === "external" &&
+          hasOutgoing.has(n.id) &&
+          !hasIncoming.has(n.id)
+      )
+      .map((n) => n.id)
+  );
+
+  const buildElkNode = (node: GraphNode, includePartition: boolean): ElkNode => {
+    const partition = getTracingPartition(node, inboundExternalIds);
+    const children = childrenByParent.get(node.id) || [];
+
+    if (node.is_group) {
+      const padding =
+        node.node_type === "namespace"
+          ? NAMESPACE_TRACING_PADDING
+          : TRACING_GROUP_PADDING;
+      if (children.length > 0) {
+        const layoutOptions: Record<string, string> = {
+          "elk.padding": `[top=${padding.top},left=${padding.left},bottom=${padding.bottom},right=${padding.right}]`,
+        };
+        if (node.node_type === "namespace") {
+          layoutOptions["elk.partitioning.activate"] = "true";
+        } else if (includePartition) {
+          layoutOptions["elk.partitioning.partition"] = partition;
+        }
+        return {
+          id: node.id,
+          layoutOptions,
+          children: children.map((child) =>
+            buildElkNode(child, node.node_type === "namespace")
+          ),
+        };
+      }
+      const layoutOptions: Record<string, string> = {};
+      if (includePartition && node.node_type !== "namespace") {
+        layoutOptions["elk.partitioning.partition"] = partition;
+      }
+      return {
+        id: node.id,
+        width: node.node_type === "namespace" ? 250 : 220,
+        height: node.node_type === "namespace" ? 120 : 80,
+        ...(Object.keys(layoutOptions).length > 0 ? { layoutOptions } : {}),
+      };
+    }
+
+    const dims = NODE_DIMENSIONS[node.node_type] || NODE_DIMENSIONS.pod;
+    return {
+      id: node.id,
+      width: dims.width,
+      height: dims.height,
+      ...(includePartition
+        ? { layoutOptions: { "elk.partitioning.partition": partition } }
+        : {}),
+    };
+  };
+
+  const elkChildren: ElkNode[] = topLevelNodes.map((node) =>
+    buildElkNode(node, !isMultiNamespace || node.node_type === "external")
+  );
+
+  const elkEdges = edges
+    .filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target))
+    .map((e) => ({
+      id: e.id,
+      sources: [e.source],
+      targets: [e.target],
+    }));
+
+  const rootLayoutOptions: Record<string, string> = {
+    "elk.algorithm": "layered",
+    "elk.direction": "RIGHT",
+    "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+    "elk.spacing.nodeNode": isMultiNamespace ? "40" : "30",
+    "elk.layered.spacing.nodeNodeBetweenLayers": isMultiNamespace ? "80" : "90",
+  };
+  if (!isMultiNamespace) {
+    rootLayoutOptions["elk.partitioning.activate"] = "true";
+  }
+
+  const rootGraph: ElkNode = {
+    id: "tracing-root",
+    layoutOptions: rootLayoutOptions,
+    children: elkChildren,
+    edges: elkEdges,
+  };
+
+  const collectLayouted = (elkNode: ElkNode) => {
+    for (const child of elkNode.children || []) {
+      positions.set(child.id, { x: child.x ?? 0, y: child.y ?? 0 });
+      const orig = nodeById.get(child.id);
+      if (orig?.is_group) {
+        sizes.set(child.id, {
+          width: Math.max(220, child.width ?? 232),
+          height: Math.max(80, child.height ?? 120),
+        });
+      }
+      if (child.children && child.children.length > 0) {
+        collectLayouted(child);
+      }
+    }
+  };
+
+  try {
+    const layouted = await elk.layout(rootGraph);
+    collectLayouted(layouted);
+    return { positions, sizes };
+  } catch {
+    // Recursive fallback so multi-level groups (Namespace -> Deployment -> Pod)
+    // always receive valid positions and sizes even if ELK throws.
+    const layoutGroupFallback = (group: GraphNode): { width: number; height: number } => {
+      const padding =
+        group.node_type === "namespace"
+          ? NAMESPACE_TRACING_PADDING
+          : TRACING_GROUP_PADDING;
+      const children = childrenByParent.get(group.id) || [];
+      if (children.length === 0) {
+        const size =
+          group.node_type === "namespace"
+            ? { width: 250, height: 120 }
+            : { width: 220, height: 80 };
+        sizes.set(group.id, size);
+        return size;
+      }
+
+      let childY = padding.top;
+      let maxChildWidth = 205;
+      for (const child of children) {
+        positions.set(child.id, { x: padding.left, y: childY });
+        if (child.is_group) {
+          const childSize = layoutGroupFallback(child);
+          maxChildWidth = Math.max(maxChildWidth, childSize.width);
+          childY += childSize.height + 24;
+        } else {
+          const dims = NODE_DIMENSIONS[child.node_type] || NODE_DIMENSIONS.pod;
+          maxChildWidth = Math.max(maxChildWidth, dims.width);
+          childY += dims.height + 16;
+        }
+      }
+      const size = {
+        width: maxChildWidth + padding.left + padding.right,
+        height: childY + padding.bottom,
+      };
+      sizes.set(group.id, size);
+      return size;
+    };
+
+    const columnX = [20, 320, 620, 920];
+    const columnY = [20, 20, 20, 20];
+    let multiNsX = 20;
+
+    for (const node of topLevelNodes) {
+      if (isMultiNamespace) {
+        positions.set(node.id, { x: multiNsX, y: 20 });
+        if (node.is_group) {
+          const size = layoutGroupFallback(node);
+          multiNsX += size.width + 60;
+        } else {
+          const dims = NODE_DIMENSIONS[node.node_type] || NODE_DIMENSIONS.pod;
+          multiNsX += dims.width + 60;
+        }
+        continue;
+      }
+
+      const col = Number(getTracingPartition(node, inboundExternalIds));
+      const x = columnX[col] ?? 620;
+      const y = columnY[col] ?? 20;
+      positions.set(node.id, { x, y });
+
+      if (node.is_group) {
+        const size = layoutGroupFallback(node);
+        columnY[col] = y + size.height + 30;
+      } else {
+        const dims = NODE_DIMENSIONS[node.node_type] || NODE_DIMENSIONS.pod;
+        columnY[col] = y + dims.height + 30;
+      }
+    }
+    return { positions, sizes };
+  }
 }

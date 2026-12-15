@@ -17,8 +17,11 @@ export function DiagramLegend() {
         <span className="size-2 rounded-full bg-red-500" />
         <span>{t("error")}</span>
       </div>
-      <div className="flex items-center gap-2 ml-auto">
-        <span className="text-muted-foreground">
+      <div className="flex items-center gap-3 ml-auto">
+        <span className="text-muted-foreground/80">
+          {t("clickToTrace")}
+        </span>
+        <span className="text-muted-foreground font-medium">
           {t("hierarchy")}
         </span>
       </div>

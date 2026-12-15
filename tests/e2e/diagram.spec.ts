@@ -4,6 +4,10 @@ import { expect, test } from "@playwright/test";
 // positioned nodes end-to-end (elk-api on the main thread driving ELK's
 // worker). If the worker dies on load, the store fills but no React Flow
 // nodes ever render — exactly what this asserts against.
+// React Flow only renders nodes inside the viewport; the tracing graph is
+// wider than the default 1280x720 window.
+test.use({ viewport: { width: 1920, height: 1200 } });
+
 test("renders positioned diagram nodes via the ELK worker", async ({ page }) => {
   await page.goto("/");
 
@@ -13,7 +17,7 @@ test("renders positioned diagram nodes via the ELK worker", async ({ page }) => 
   await page.getByText("Resource Diagram").first().click();
 
   // Toolbar proves graph data arrived...
-  await expect(page.getByText(/10 nodes/i)).toBeVisible();
+  await expect(page.getByText(/\b[1-9]\d* nodes/i)).toBeVisible();
 
   // ...and the canvas must actually contain laid-out nodes.
   await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 15000 });

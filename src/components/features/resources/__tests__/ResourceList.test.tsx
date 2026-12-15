@@ -262,3 +262,32 @@ describe("ResourceList hiding the sort column", () => {
     expect(rowOrder()).toEqual(["uid-a", "uid-b"]);
   });
 });
+
+describe("ResourceList large lists", () => {
+  const manyItems: TestItem[] = Array.from({ length: 1200 }, (_, i) => ({
+    uid: `uid-${i + 1}`,
+    name: `pod-${i + 1}`,
+    labels: {},
+  }));
+
+  // The table virtualizes rows itself, so the list must hand it every
+  // filtered item instead of slicing pages.
+  it("passes every item to the table without paging", () => {
+    render(
+      <ResourceList
+        title="Pods"
+        data={manyItems}
+        columns={columnsWithAccessor}
+        isLoading={false}
+        error={null}
+        onRefresh={jest.fn()}
+        getRowKey={(item) => item.uid}
+      />
+    );
+
+    const rows = screen.getAllByTestId("row");
+    expect(rows).toHaveLength(1200);
+    expect(rows[1199]).toHaveTextContent("uid-1200");
+    expect(screen.queryByTestId("resource-list-pagination")).toBeNull();
+  });
+});

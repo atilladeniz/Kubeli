@@ -12,8 +12,11 @@ export interface GroupNodeData {
   namespace: string;
   status: GraphNodeStatus;
   childCount?: number | null;
+  replicas?: string | null;
   isHighlighted?: boolean;
   isSelected?: boolean;
+  isTraced?: boolean;
+  isDimmed?: boolean;
 }
 
 interface GroupNodeProps {
@@ -28,7 +31,18 @@ const statusColors: Record<GraphNodeStatus, string> = {
 };
 
 function GroupNodeComponent({ data }: GroupNodeProps) {
-  const { name, nodeType, namespace, status, childCount, isHighlighted, isSelected } = data;
+  const {
+    name,
+    nodeType,
+    namespace,
+    status,
+    childCount,
+    replicas,
+    isHighlighted,
+    isSelected,
+    isTraced,
+    isDimmed,
+  } = data;
   const statusColor = statusColors[status];
   const namespaceColor = getNamespaceColor(namespace);
 
@@ -39,16 +53,18 @@ function GroupNodeComponent({ data }: GroupNodeProps) {
     <>
       <Handle
         type="target"
-        position={Position.Top}
+        position={Position.Left}
         className="!bg-muted-foreground/50 !border-0 !w-2 !h-2 opacity-0"
       />
 
       {/* Labeled Group Node Style with namespace color */}
       <div
         className={cn(
-          "w-full h-full rounded-lg border-2",
-          isNamespace ? namespaceColor.border : "border-border/50",
-          isNamespace ? namespaceColor.bgLight : "bg-muted/10",
+          "w-full h-full rounded-lg border-2 transition-opacity duration-150",
+          isNamespace ? namespaceColor.border : "border-border/60",
+          isNamespace ? namespaceColor.bgLight : "bg-muted/15",
+          isDimmed && "opacity-25",
+          isTraced && !isSelected && "ring-2 ring-primary/60 ring-offset-1",
           isHighlighted && "ring-2 ring-primary ring-offset-2",
           isSelected && "ring-2 ring-blue-500 ring-offset-2"
         )}
@@ -66,11 +82,19 @@ function GroupNodeComponent({ data }: GroupNodeProps) {
             <span className={cn("size-2.5 rounded-full shrink-0", namespaceColor.dot)} />
             {/* Status indicator (smaller, overlaid) */}
             <span className={cn("size-1.5 rounded-full shrink-0 -ml-2.5 mt-1.5", statusColor)} />
-            <span className="truncate max-w-[180px]">{name}</span>
-            {childCount !== undefined && childCount !== null && childCount > 0 && (
-              <span className="text-xs text-muted-foreground">
-                ({childCount})
+            <span className="truncate max-w-[160px]">{name}</span>
+            {replicas ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {replicas}
               </span>
+            ) : (
+              childCount !== undefined &&
+              childCount !== null &&
+              childCount > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  ({childCount})
+                </span>
+              )
             )}
           </div>
         </div>
@@ -78,7 +102,7 @@ function GroupNodeComponent({ data }: GroupNodeProps) {
 
       <Handle
         type="source"
-        position={Position.Bottom}
+        position={Position.Right}
         className="!bg-muted-foreground/50 !border-0 !w-2 !h-2 opacity-0"
       />
     </>

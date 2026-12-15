@@ -253,6 +253,20 @@ export function createResourceView<T extends BaseResource>(
           resource.name,
           namespaced ? resource.namespace : undefined
         )}
+        onViewLogs={
+          supportsAggregatedLogs(resourceType)
+            ? (resource) => {
+                if (resource.namespace) {
+                  openWorkloadLogsTab(resourceType, resource.name, resource.namespace);
+                }
+              }
+            : undefined
+        }
+        canViewLogs={
+          supportsAggregatedLogs(resourceType)
+            ? (resource) => Boolean(resource.namespace)
+            : undefined
+        }
         filterOptions={translatedFilterOptions}
         sortKey={sortKey}
         sortDirection={sortDirection}

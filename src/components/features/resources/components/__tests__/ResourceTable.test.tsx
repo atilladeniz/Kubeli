@@ -151,6 +151,73 @@ describe("ResourceTable virtualization", () => {
   });
 });
 
+describe("ResourceTable pinned actions", () => {
+  // Regression: the pinned column replaced the actions menu, so views with
+  // only row actions (Events, Leases) lost every visible action.
+  it("shows the actions menu when a view only has context menu items", () => {
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(2)}
+        contextMenuItems={() => [{ label: "Delete", onClick: jest.fn() }]}
+      />
+    );
+    const cells = container.querySelectorAll("td[data-pinned-actions]");
+    expect(cells.length).toBe(2);
+    expect(cells[0].querySelector("button[aria-label='Actions']")).not.toBeNull();
+  });
+
+  it("lets Enter on a pinned button act on that button, not the focused row", () => {
+    const onRowClick = jest.fn();
+    const onViewLogs = jest.fn();
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={makeItems(3)}
+        onRowClick={onRowClick}
+        onViewLogs={onViewLogs}
+      />
+    );
+    const grid = container.querySelector<HTMLElement>("[tabindex='0']")!;
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    const logsButton = container.querySelector<HTMLElement>(
+      "td[data-pinned-actions] button[aria-label='logs.viewLogs']"
+    )!;
+    fireEvent.keyDown(logsButton, { key: "Enter" });
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("ResourceTable first paint", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("sizes columns from real rows before the first paint", () => {
+    // Regression: the first pass rendered no rows (the virtualizer had not
+    // measured its viewport yet), so columns were sized from the header
+    // alone and only widened 150 ms later -- a visible jump.
+    jest.useFakeTimers();
+    jest
+      .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === "TD" && this.textContent?.startsWith("pod-")
+          ? 300
+          : 0;
+      });
+
+    const { container } = render(
+      <ResourceTable {...baseProps} data={makeItems(20)} />
+    );
+
+    const nameHead = container.querySelector<HTMLElement>(
+      'th[data-column-key="name"]'
+    )!;
+    // No timers advanced: this is the width the user sees on first paint.
+    expect(parseInt(nameHead.style.width, 10)).toBeGreaterThanOrEqual(300);
+  });
+});
+
 describe("ResourceTable text selection", () => {
   afterEach(() => window.getSelection()?.removeAllRanges());
 
@@ -620,5 +687,54 @@ describe("ResourceTable double-click matches the default width", () => {
     )!;
     fireEvent.doubleClick(handle);
     expect(onColumnWidthsChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("ResourceTable pinned actions column", () => {
+  it("pins opaque View Details and Logs icon buttons to the right edge", () => {
+    const onViewDetails = jest.fn();
+    const onViewLogs = jest.fn();
+    const items = makeItems(2);
+    const { container } = render(
+      <ResourceTable
+        {...baseProps}
+        data={items}
+        onViewDetails={onViewDetails}
+        onViewLogs={onViewLogs}
+      />
+    );
+
+    const headerCell = container.querySelector(
+      'th[data-pinned-actions="true"]'
+    );
+    const bodyCells = container.querySelectorAll(
+      'td[data-pinned-actions="true"]'
+    );
+
+    expect(headerCell).not.toBeNull();
+    expect(headerCell?.className).toContain("sticky");
+    expect(headerCell?.className).toContain("right-0");
+    expect(headerCell?.className).toContain("pinned-actions-cell");
+    expect(bodyCells).toHaveLength(2);
+    bodyCells.forEach((cell) => {
+      expect(cell.className).toContain("sticky");
+      expect(cell.className).toContain("right-0");
+      expect(cell.className).toContain("pinned-actions-cell");
+    });
+
+    const detailButtons = container.querySelectorAll(
+      'button[aria-label="common.viewDetails"]'
+    );
+    const logButtons = container.querySelectorAll(
+      'button[aria-label="logs.viewLogs"]'
+    );
+    expect(detailButtons).toHaveLength(2);
+    expect(logButtons).toHaveLength(2);
+
+    fireEvent.click(detailButtons[0]);
+    expect(onViewDetails).toHaveBeenCalledWith(items[0]);
+
+    fireEvent.click(logButtons[1]);
+    expect(onViewLogs).toHaveBeenCalledWith(items[1]);
   });
 });

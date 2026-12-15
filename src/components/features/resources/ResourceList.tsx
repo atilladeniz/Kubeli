@@ -32,6 +32,9 @@ interface ResourceListProps<T> {
   onStartWatch?: () => void;
   onStopWatch?: () => void;
   onRowClick?: (item: T) => void;
+  onViewDetails?: (item: T) => void;
+  onViewLogs?: (item: T) => void;
+  canViewLogs?: (item: T) => boolean;
   emptyMessage?: string;
   getRowKey: (item: T) => string;
   getRowClassName?: (item: T) => string;
@@ -60,6 +63,9 @@ export function ResourceList<T>({
   onStartWatch,
   onStopWatch,
   onRowClick,
+  onViewDetails,
+  onViewLogs,
+  canViewLogs,
   emptyMessage,
   getRowKey,
   getRowClassName,
@@ -337,6 +343,9 @@ export function ResourceList<T>({
             getRowClassName={getRowClassName}
             getRowNamespace={getRowNamespace}
             onRowClick={onRowClick}
+            onViewDetails={onViewDetails ?? onRowClick}
+            onViewLogs={onViewLogs}
+            canViewLogs={canViewLogs}
             contextMenuItems={contextMenuItems}
             sortKey={sortKey}
             sortDirection={sortDirection}

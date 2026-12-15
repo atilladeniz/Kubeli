@@ -124,6 +124,7 @@ export function DeploymentsView() {
       emptyMessage={t("empty.deployments")}
       contextMenuItems={getDeploymentContextMenu}
       onRowClick={(dep) => openResourceDetail("deployment", dep.name, dep.namespace)}
+      onViewLogs={(dep) => openWorkloadLogsTab("deployment", dep.name, dep.namespace)}
       sortKey={sortKey}
       sortDirection={sortDirection}
       onSortChange={(key, dir) => { setSortKey(key); setSortDirection(dir); }}

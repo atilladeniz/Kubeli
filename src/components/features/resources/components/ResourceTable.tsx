@@ -44,6 +44,8 @@ import {
 } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
 import { getNamespaceColor } from "@/lib/utils/colors";
+import { Eye, FileText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Column, ContextMenuItemDef, SortDirection } from "../types";
 import { ResourceActionsMenu } from "./ResourceActionsMenu";
@@ -79,6 +81,11 @@ const AUTO_WIDTH_TOLERANCE = 2;
 const MEASURE_DEBOUNCE_MS = 150;
 const OVERSCAN = 10;
 
+/** Pinned actions column: 28px buttons, 2px gaps, cell padding. */
+function pinnedActionsWidth(buttons: number): number {
+  return buttons === 0 ? 0 : 20 + buttons * 28 + (buttons - 1) * 2;
+}
+
 interface ResourceTableProps<T> {
   data: T[];
   columns: Column<T>[];
@@ -86,6 +93,9 @@ interface ResourceTableProps<T> {
   getRowClassName?: (item: T) => string;
   getRowNamespace?: (item: T) => string;
   onRowClick?: (item: T) => void;
+  onViewDetails?: (item: T) => void;
+  onViewLogs?: (item: T) => void;
+  canViewLogs?: (item: T) => boolean;
   contextMenuItems?: (item: T) => ContextMenuItemDef[];
   sortKey: string | null;
   sortDirection: SortDirection;
@@ -117,6 +127,11 @@ interface ResourceTableRowProps<T> {
   isFixed: boolean;
   hasFiller: boolean;
   onRowClick?: (item: T) => void;
+  onViewDetails?: (item: T) => void;
+  onViewLogs?: (item: T) => void;
+  canViewLogs?: boolean;
+  viewDetailsLabel: string;
+  viewLogsLabel: string;
   onFocusRow?: (index: number) => void;
   contextMenuItems?: (item: T) => ContextMenuItemDef[];
   onToggleSelect: (key: string) => void;
@@ -136,18 +151,28 @@ function ResourceTableRowInner<T>({
   isFixed,
   hasFiller,
   onRowClick,
+  onViewDetails,
+  onViewLogs,
+  canViewLogs = true,
+  viewDetailsLabel,
+  viewLogsLabel,
   onFocusRow,
   contextMenuItems,
   onToggleSelect,
 }: ResourceTableRowProps<T>) {
   const [menuOpen, setMenuOpen] = useState(false);
   const namespaceColor = namespace ? getNamespaceColor(namespace) : null;
+  const pinnedButtons =
+    Number(Boolean(onViewDetails)) +
+    Number(Boolean(onViewLogs)) +
+    Number(Boolean(contextMenuItems));
 
   const rowContent = (
     <TableRow
       ref={measureRef}
       data-index={dataIndex}
       id={`row-${itemKey}`}
+      data-selected={isSelected || undefined}
       data-focused={isFocused || undefined}
       aria-selected={isFocused}
       onClick={(e) => {
@@ -165,6 +190,7 @@ function ResourceTableRowInner<T>({
         onRowClick?.(item);
       }}
       className={cn(
+        "group/row",
         onRowClick && "cursor-pointer",
         namespaceColor && "border-l-4",
         namespaceColor?.borderLeft,
@@ -205,12 +231,48 @@ function ResourceTableRowInner<T>({
         </TableCell>
       ))}
       {hasFiller && <TableCell aria-hidden="true" />}
-      {contextMenuItems && (
+      {pinnedButtons > 0 && (
         <TableCell
-          className="w-12 text-right"
+          data-pinned-actions="true"
+          className="pinned-actions-cell sticky right-0 z-10 border-l border-border/60 text-right"
+          style={{ width: pinnedActionsWidth(pinnedButtons) }}
           onClick={(e) => e.stopPropagation()}
         >
-          <ResourceActionsMenu getItems={() => contextMenuItems(item)} />
+          <div className="flex items-center justify-end gap-0.5">
+            {onViewDetails && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-7 text-foreground/85 hover:bg-primary/10 hover:text-foreground"
+                onClick={() => onViewDetails(item)}
+                aria-label={viewDetailsLabel}
+                title={viewDetailsLabel}
+              >
+                <Eye className="size-4" />
+              </Button>
+            )}
+            {onViewLogs && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={!canViewLogs}
+                className="size-7 text-blue-500 hover:bg-blue-500/15 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+                onClick={() => onViewLogs(item)}
+                aria-label={viewLogsLabel}
+                title={viewLogsLabel}
+              >
+                <FileText className="size-4" />
+              </Button>
+            )}
+            {contextMenuItems && (
+              <ResourceActionsMenu
+                getItems={() => contextMenuItems(item)}
+                className="size-7"
+              />
+            )}
+          </div>
         </TableCell>
       )}
     </TableRow>
@@ -245,6 +307,9 @@ export function ResourceTable<T>({
   getRowClassName,
   getRowNamespace,
   onRowClick,
+  onViewDetails,
+  onViewLogs,
+  canViewLogs,
   contextMenuItems,
   sortKey,
   sortDirection,
@@ -325,6 +390,9 @@ export function ResourceTable<T>({
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: OVERSCAN,
+    // Render a window of rows on the very first pass instead of an empty
+    // table until the scroll element has been measured.
+    initialRect: { width: 0, height: typeof window === "undefined" ? 0 : window.innerHeight },
     // Rows are not all ROW_HEIGHT tall: cells like PodMetricsCell grow once
     // metrics arrive (usage bar, sparkline). With only the flat estimate the
     // total size is wrong, so scrolling far down lands past the real end and
@@ -346,7 +414,12 @@ export function ResourceTable<T>({
   const columnSignature = columns
     .map((c) => `${String(c.key)}=${c.label}`)
     .join("\u0000");
-  const measureEpoch = `${columnSignature}|${hasBulkActions}`;
+  // The first rows to render start a new epoch, so they are measured before
+  // paint. Otherwise a header-only first render (no data yet, or the
+  // virtualizer not knowing its viewport) fixes narrow widths and the real
+  // ones only land 150 ms later: the columns visibly jump.
+  const hasRenderedRows = virtualizer.getVirtualItems().length > 0;
+  const measureEpoch = `${columnSignature}|${hasBulkActions}|${hasRenderedRows}`;
   const measuredEpochRef = useRef<string | null>(null);
   const firstVirtualIndex = virtualizer.getVirtualItems()[0]?.index ?? 0;
   const virtualWindow = Math.floor(firstVirtualIndex / OVERSCAN);
@@ -423,6 +496,14 @@ export function ResourceTable<T>({
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (isTypingTarget(event.target)) return;
+      // Enter/Space on a pinned action button or its menu must activate that
+      // control, not open the focused row.
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-pinned-actions], [role='menu']")
+      ) {
+        return;
+      }
 
       if (isNavigationKey(event.key)) {
         const next = nextFocusIndex(event.key, focusedIndex, data.length);
@@ -470,6 +551,12 @@ export function ResourceTable<T>({
         !columns.find((c) => String(c.key) === k)?.width &&
         columnWidths[k] === undefined
     );
+  const actionsColWidth = pinnedActionsWidth(
+    Number(Boolean(onViewDetails)) +
+      Number(Boolean(onViewLogs)) +
+      Number(Boolean(contextMenuItems))
+  );
+  const hasPinnedActions = actionsColWidth > 0;
   const hasFiller = hasFixedWidths && flexKey === undefined;
   const tableMinWidth =
     flexKey !== undefined && Object.keys(autoWidths).length > 0
@@ -477,13 +564,13 @@ export function ResourceTable<T>({
           (sum, c) =>
             sum +
             (columnWidths[String(c.key)] ?? autoWidths[String(c.key)] ?? 0),
-          (hasBulkActions ? 32 : 0) + (contextMenuItems ? 48 : 0)
+          (hasBulkActions ? 32 : 0) + actionsColWidth
         )
       : undefined;
   const columnCount =
     columns.length +
     (hasBulkActions ? 1 : 0) +
-    (contextMenuItems ? 1 : 0) +
+    (hasPinnedActions ? 1 : 0) +
     (hasFiller ? 1 : 0);
 
   return (
@@ -572,7 +659,13 @@ export function ResourceTable<T>({
               ))}
             </SortableContext>
             {hasFiller && <TableHead aria-hidden="true" className="bg-background" />}
-            {contextMenuItems && <TableHead className="w-12 bg-background" />}
+            {hasPinnedActions && (
+              <TableHead
+                data-pinned-actions="true"
+                className="pinned-actions-cell sticky right-0 z-30 border-l border-border/60"
+                style={{ width: actionsColWidth }}
+              />
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -580,6 +673,7 @@ export function ResourceTable<T>({
             <tr aria-hidden="true">
               <td
                 colSpan={columnCount}
+                className="virtual-row-skeleton"
                 style={{ height: paddingTop, padding: 0, border: 0 }}
               />
             </tr>
@@ -603,6 +697,11 @@ export function ResourceTable<T>({
                 isFixed={hasFixedWidths}
                 hasFiller={hasFiller}
                 onRowClick={onRowClick}
+                onViewDetails={onViewDetails}
+                onViewLogs={onViewLogs}
+                canViewLogs={canViewLogs ? canViewLogs(item) : true}
+                viewDetailsLabel={t("common.viewDetails")}
+                viewLogsLabel={t("logs.viewLogs")}
                 onFocusRow={moveFocus}
                 contextMenuItems={contextMenuItems}
                 onToggleSelect={onToggleSelect}
@@ -613,6 +712,7 @@ export function ResourceTable<T>({
             <tr aria-hidden="true">
               <td
                 colSpan={columnCount}
+                className="virtual-row-skeleton"
                 style={{ height: paddingBottom, padding: 0, border: 0 }}
               />
             </tr>
@@ -643,6 +743,7 @@ function measureAutoWidths<T>(
   // without this a table scrolled sideways jumps back on every update.
   const scroller = table.parentElement;
   const scrollLeft = scroller?.scrollLeft ?? 0;
+  const scrollTop = scroller?.scrollTop ?? 0;
   table.style.tableLayout = "fixed";
   table.style.width = "1px";
   table.style.minWidth = "0";
@@ -664,6 +765,9 @@ function measureAutoWidths<T>(
 
   heads.forEach((h, i) => (h.style.width = previous[i]));
   Object.assign(table.style, { tableLayout, width, minWidth });
-  if (scroller) scroller.scrollLeft = scrollLeft;
+  if (scroller) {
+    scroller.scrollLeft = scrollLeft;
+    scroller.scrollTop = scrollTop;
+  }
   return widths;
 }

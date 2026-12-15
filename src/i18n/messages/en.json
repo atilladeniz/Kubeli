@@ -905,12 +905,20 @@
     "horizontal": "Horizontal",
     "vertical": "Vertical",
     "searchResources": "Search resources...",
+    "selectNamespace": "Select namespace",
+    "searchNamespaces": "Search namespaces...",
+    "noNamespacesFound": "No namespaces found",
+    "tracing": "Tracing: {name} ({count})",
+    "clearTrace": "Clear trace",
+    "clickToTrace": "Click a node to trace connections",
+    "clickToLoadNs": "Click to add {namespace}",
+    "removeNamespace": "Remove {namespace}",
     "nodes": "{count} nodes",
     "edges": "{count} edges",
     "healthy": "Healthy",
     "warning": "Warning",
     "error": "Error",
-    "hierarchy": "Namespace → Deployment → Pod"
+    "hierarchy": "Ingress → Service → Deployment → Pod"
   },
   "errors": {
     "connectionFailed": "Connection failed",

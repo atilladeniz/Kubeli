@@ -905,12 +905,20 @@
     "horizontal": "水平",
     "vertical": "垂直",
     "searchResources": "搜索资源...",
+    "selectNamespace": "选择命名空间",
+    "searchNamespaces": "搜索命名空间...",
+    "noNamespacesFound": "未找到命名空间",
+    "tracing": "追踪: {name} ({count})",
+    "clearTrace": "清除追踪",
+    "clickToTrace": "点击节点追踪上下游关系",
+    "clickToLoadNs": "点击加载 {namespace}",
+    "removeNamespace": "移除 {namespace}",
     "nodes": "{count} 个节点",
     "edges": "{count} 条连线",
     "healthy": "正常",
     "warning": "警告",
     "error": "错误",
-    "hierarchy": "命名空间 → Deployment → Pod"
+    "hierarchy": "Ingress → Service → Deployment → Pod"
   },
   "errors": {
     "connectionFailed": "连接失败",
