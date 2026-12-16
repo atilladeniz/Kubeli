@@ -11,8 +11,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        "@": path.resolve(__dirname, "src"),
-        "next-intl": path.resolve(__dirname, "src/lib/i18n/next-intl-compat.ts"),
+        "@": path.resolve(import.meta.dirname, "src"),
+        "next-intl": path.resolve(import.meta.dirname, "src/lib/i18n/next-intl-compat.ts"),
       },
     },
     define: {
