@@ -296,6 +296,9 @@
     "acrossAllTypes": "涵盖所有工作负载类型"
   },
   "pods": {
+    "openShell": "打开 Shell",
+    "copyFullName": "复制完整名称",
+    "deletePod": "删除 Pod",
     "logs": "日志",
     "terminal": "终端",
     "exec": "Exec",
@@ -564,6 +567,9 @@
     "openInNewTab": "在新标签页中打开"
   },
   "portForward": {
+    "forwardNamedPort": "转发 {port}",
+    "stopNamedPort": "停止转发 {port}",
+    "forwardPort": "转发端口",
     "title": "端口转发",
     "titleAll": "全部端口转发",
     "columnCluster": "集群",
@@ -1080,6 +1086,7 @@
     }
   },
   "favorites": {
+    "added": "已添加到收藏夹",
     "title": "收藏",
     "add": "添加到收藏",
     "remove": "从收藏中移除",

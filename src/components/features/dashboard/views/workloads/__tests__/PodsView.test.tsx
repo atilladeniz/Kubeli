@@ -4,7 +4,11 @@ import { usePods, useServices } from "@/lib/hooks/useK8sResources";
 import { usePodMetrics } from "@/lib/hooks/useMetrics";
 
 jest.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string) => {
+    const messages = jest.requireActual("@/i18n/messages/de.json");
+    const [group, action] = key.split(".");
+    return messages[group]?.[action] ?? key;
+  },
 }));
 
 jest.mock("@/lib/hooks/useK8sResources", () => ({
@@ -17,8 +21,16 @@ jest.mock("@/lib/hooks/useMetrics", () => ({
 }));
 
 jest.mock("@/components/features/resources/ResourceList", () => ({
-  ResourceList: ({ onRefresh }: { onRefresh: () => Promise<void> }) => (
-    <button onClick={() => void onRefresh()}>refresh pods</button>
+  ResourceList: ({ onRefresh, contextMenuItems }: {
+    onRefresh: () => Promise<void>;
+    contextMenuItems: (pod: { name: string; namespace: string }) => { label: string }[];
+  }) => (
+    <>
+      <button onClick={() => void onRefresh()}>refresh pods</button>
+      {contextMenuItems({ name: "demo", namespace: "default" })
+        .filter(({ label }) => label)
+        .map(({ label }) => <span key={label}>{label}</span>)}
+    </>
   ),
 }));
 
@@ -86,8 +98,8 @@ const mockUsePodMetrics = usePodMetrics as jest.MockedFunction<
   typeof usePodMetrics
 >;
 
-describe("PodsView refresh", () => {
-  it("refreshes pod data and metrics from the manual refresh action", async () => {
+describe("PodsView", () => {
+  function renderPodsView() {
     const refreshPods = jest.fn().mockResolvedValue(undefined);
     const refreshMetrics = jest.fn().mockResolvedValue(undefined);
     mockUsePods.mockReturnValue({
@@ -118,6 +130,26 @@ describe("PodsView refresh", () => {
     });
 
     render(<PodsView />);
+    return { refreshPods, refreshMetrics };
+  }
+
+  it("shows German actions in the pod context menu", () => {
+    renderPodsView();
+    for (const label of [
+      "Details anzeigen",
+      "Logs anzeigen",
+      "Shell öffnen",
+      "Zu Favoriten hinzufügen",
+      "Name kopieren",
+      "Name mit Namespace kopieren",
+      "Pod löschen",
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+  });
+
+  it("refreshes pod data and metrics from the manual refresh action", async () => {
+    const { refreshPods, refreshMetrics } = renderPodsView();
     fireEvent.click(screen.getByRole("button", { name: "refresh pods" }));
 
     await waitFor(() => {

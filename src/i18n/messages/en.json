@@ -296,6 +296,9 @@
     "acrossAllTypes": "Across all workload types"
   },
   "pods": {
+    "openShell": "Open Shell",
+    "copyFullName": "Copy Full Name",
+    "deletePod": "Delete Pod",
     "logs": "Logs",
     "terminal": "Terminal",
     "exec": "Exec",
@@ -564,6 +567,9 @@
     "openInNewTab": "Open in new tab"
   },
   "portForward": {
+    "forwardNamedPort": "Forward {port}",
+    "stopNamedPort": "Stop {port}",
+    "forwardPort": "Forward port",
     "title": "Port Forwards",
     "titleAll": "All Port Forwards",
     "columnCluster": "Cluster",
@@ -1080,6 +1086,7 @@
     }
   },
   "favorites": {
+    "added": "Added to favorites",
     "title": "Favorites",
     "add": "Add to Favorites",
     "remove": "Remove from Favorites",
