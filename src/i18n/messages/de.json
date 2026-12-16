@@ -296,6 +296,9 @@
     "acrossAllTypes": "Über alle Workload-Typen"
   },
   "pods": {
+    "openShell": "Shell öffnen",
+    "copyFullName": "Name mit Namespace kopieren",
+    "deletePod": "Pod löschen",
     "logs": "Logs",
     "terminal": "Terminal",
     "exec": "Exec",
@@ -564,6 +567,9 @@
     "openInNewTab": "In neuem Tab öffnen"
   },
   "portForward": {
+    "forwardNamedPort": "{port} weiterleiten",
+    "stopNamedPort": "Weiterleitung für {port} stoppen",
+    "forwardPort": "Port weiterleiten",
     "title": "Port-Weiterleitungen",
     "titleAll": "Alle Port-Weiterleitungen",
     "columnCluster": "Cluster",
@@ -1080,6 +1086,7 @@
     }
   },
   "favorites": {
+    "added": "Zu Favoriten hinzugefügt",
     "title": "Favoriten",
     "add": "Zu Favoriten hinzufügen",
     "remove": "Aus Favoriten entfernen",

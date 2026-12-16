@@ -369,7 +369,7 @@ export function PodsView() {
         },
       },
       {
-        label: "View Logs",
+        label: t("logs.viewLogs"),
         icon: <FileText className="size-4" />,
         onClick: () => {
           closeResourceDetail();
@@ -378,7 +378,7 @@ export function PodsView() {
         disabled: isTerminating,
       },
       {
-        label: "Open Shell",
+        label: t("pods.openShell"),
         icon: <TerminalIcon className="size-4" />,
         onClick: () => handleOpenShell(pod),
         disabled: isTerminating || pod.phase !== "Running",
@@ -389,7 +389,7 @@ export function PodsView() {
             ...(service!.ports.length === 1
               ? [
                   {
-                    label: isForwarded ? "Stop Port Forward" : "Port Forward",
+                    label: isForwarded ? t("portForward.stopForward") : t("pods.portForward"),
                     icon: <ArrowRightLeft className="size-4" />,
                     onClick: () =>
                       isForwarded ? handleDisconnect(pod) : handlePortForward(pod),
@@ -398,16 +398,17 @@ export function PodsView() {
                 ]
               : [
                   {
-                    label: "Port Forward",
+                    label: t("pods.portForward"),
                     icon: <ArrowRightLeft className="size-4" />,
                     onClick: () => {},
                     disabled: isTerminating,
                     children: service!.ports.map((port) => {
                       const podForwards = getForwardsForPod(pod);
                       const fwd = podForwards.find((f) => f.target_port === port.port);
-                      const label = fwd ? "Stop" : "Forward";
                       return {
-                        label: port.name ? `${label} ${port.name}` : `${label} port`,
+                        label: port.name
+                          ? t(fwd ? "portForward.stopNamedPort" : "portForward.forwardNamedPort", { port: port.name })
+                          : t(fwd ? "portForward.stopForward" : "portForward.forwardPort"),
                         hint: String(port.port),
                         hintVariant: fwd ? "active" as const : "default" as const,
                         onClick: () =>
@@ -421,7 +422,7 @@ export function PodsView() {
         : []),
       { separator: true, label: "", onClick: () => {} },
       {
-        label: isFav ? "Remove from Favorites" : "Add to Favorites",
+        label: isFav ? t("favorites.remove") : t("favorites.add"),
         icon: <Star className={cn("size-4", isFav && "fill-yellow-500 text-yellow-500")} />,
         onClick: () => {
           if (isFav) {
@@ -430,7 +431,7 @@ export function PodsView() {
             if (fav) removeFavorite(clusterContext, fav.id);
           } else {
             addFavorite(clusterContext, "pods", pod.name, pod.namespace);
-            toast.success("Added to favorites", { description: pod.name });
+            toast.success(t("favorites.added"), { description: pod.name });
           }
         },
       },
@@ -444,7 +445,7 @@ export function PodsView() {
         },
       },
       {
-        label: "Copy Full Name",
+        label: t("pods.copyFullName"),
         icon: <Copy className="size-4" />,
         onClick: () => {
           const fullName = `${pod.namespace}/${pod.name}`;
@@ -454,7 +455,7 @@ export function PodsView() {
       },
       { separator: true, label: "", onClick: () => {} },
       {
-        label: "Delete Pod",
+        label: t("pods.deletePod"),
         icon: <Trash2 className="size-4" />,
         onClick: () =>
           handleDeleteFromContext("pod", pod.name, pod.namespace, () => {
