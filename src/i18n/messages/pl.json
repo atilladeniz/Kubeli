@@ -1205,7 +1205,7 @@
     "apply": "Zastosuj",
     "applying": "Stosowanie...",
     "applySuccess": "Zasób został utworzony",
-    "unsavedChangesKeep": "Istnieją niezapisane zmiany – najpierw je zamknij lub zastosuj",
+    "unsavedChangesKeep": "Istnieją niezapisane zmiany – najpierw zamknij edytor lub zastosuj zmiany",
     "applyError": "Nie udało się utworzyć zasobu",
     "categories": {
       "workloads": "Workloady",

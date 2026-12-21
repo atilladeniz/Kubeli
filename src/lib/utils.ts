@@ -29,3 +29,18 @@ export function formatRelativeTime(
   if (diffDays < 7) return `${diffDays}d`;
   return new Date(ts).toLocaleDateString(undefined, { day: "2-digit", month: "2-digit" });
 }
+
+// Wraps only spans ("5m") in the caller's "… ago" phrase; "just now" and dates
+// already stand on their own.
+export function formatTimeAgo(
+  input: number | string | Date,
+  justNowLabel: string,
+  ago: (time: string) => string,
+): string {
+  const time = formatRelativeTime(input, justNowLabel);
+  return /^\d+[mhd]$/.test(time) ? ago(time) : time;
+}
+
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

@@ -1205,7 +1205,7 @@
     "apply": "Appliquer",
     "applying": "Application en cours...",
     "applySuccess": "Ressource créée",
-    "unsavedChangesKeep": "Des modifications ne sont pas enregistrées - fermez-les ou appliquez-les d’abord",
+    "unsavedChangesKeep": "Des modifications ne sont pas enregistrées - fermez d’abord l’éditeur ou appliquez les modifications",
     "applyError": "Échec de la création de la ressource",
     "categories": {
       "workloads": "Workloads",

@@ -60,7 +60,7 @@ export function AppearanceTab() {
           <SelectContent>
             {locales.map((locale) => (
               <SelectItem key={locale} value={locale}>
-                {localeNames[locale]}
+                {locale === "system" ? t("language.system") : localeNames[locale]}
               </SelectItem>
             ))}
           </SelectContent>

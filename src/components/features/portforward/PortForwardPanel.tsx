@@ -43,7 +43,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn, formatRelativeTime } from "@/lib/utils";
+import { cn, formatTimeAgo } from "@/lib/utils";
 
 interface PortForwardPanelProps {
   onClose?: () => void;
@@ -380,7 +380,7 @@ function PortForwardHistoryRow({
   const reasonText = panelStopReasonLabel(item.stop_reason, t);
   const agoText =
     item.stopped_at !== undefined
-      ? t("stoppedAgo", { time: formatRelativeTime(item.stopped_at, t("justNow")) })
+      ? formatTimeAgo(item.stopped_at, t("justNow"), (time) => t("stoppedAgo", { time }))
       : undefined;
 
   return (

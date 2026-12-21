@@ -94,7 +94,7 @@
     "recent": "हाल के",
     "portForwards": "पोर्ट फ़ॉरवर्ड",
     "portForwardsAll": "सभी पोर्ट फ़ॉरवर्ड",
-    "portForwardsAllOther": "{count, plural, one {# दूसरे क्लस्टर पर} other {# दूसरे क्लस्टर पर}}",
+    "portForwardsAllOther": "{count, plural, one {दूसरे क्लस्टर पर # फ़ॉरवर्ड} other {दूसरे क्लस्टर पर # फ़ॉरवर्ड}}",
     "activePortForwards": "सक्रिय पोर्ट फ़ॉरवर्ड",
     "noForwardsMatch": "\"{query}\" से मेल खाता कोई पोर्ट फ़ॉरवर्ड नहीं है",
     "overview": "ओवरव्यू",
@@ -1205,7 +1205,7 @@
     "apply": "लागू करें",
     "applying": "लागू हो रहा है...",
     "applySuccess": "रिसोर्स बनाया गया",
-    "unsavedChangesKeep": "आपके बदलाव सहेजे नहीं गए हैं - पहले उन्हें बंद करें या लागू करें",
+    "unsavedChangesKeep": "आपके बदलाव सहेजे नहीं गए हैं - पहले एडिटर बंद करें या बदलाव लागू करें",
     "applyError": "रिसोर्स बनाया नहीं जा सका",
     "categories": {
       "workloads": "वर्कलोड",

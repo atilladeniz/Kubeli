@@ -20,6 +20,7 @@
     "shell:allow-open",
     "process:allow-restart",
     "process:allow-exit",
+    "os:allow-locale",
     "updater:default",
     "dialog:default",
     "fs:default",

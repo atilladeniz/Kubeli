@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn, formatRelativeTime } from "@/lib/utils";
+import { cn, formatTimeAgo } from "@/lib/utils";
 import type {
   PortForwardInfo,
   PortForwardHistoryItem,
@@ -121,7 +121,7 @@ export function HistoryRow({
   const reasonLabel = stopReasonLabel(item.stop_reason, item.status, t, tc);
   const agoLabel =
     item.stopped_at !== undefined
-      ? t("stoppedAgo", { time: formatRelativeTime(item.stopped_at, t("justNow")) })
+      ? formatTimeAgo(item.stopped_at, t("justNow"), (time) => t("stoppedAgo", { time }))
       : undefined;
   const dotTitle = agoLabel ? `${reasonLabel} • ${agoLabel}` : reasonLabel;
 

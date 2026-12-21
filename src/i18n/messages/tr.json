@@ -94,7 +94,7 @@
     "recent": "Son Kullanılanlar",
     "portForwards": "Port Yönlendirmeleri",
     "portForwardsAll": "Tüm Port Yönlendirmeleri",
-    "portForwardsAllOther": "{count, plural, one {başka # cluster'da} other {başka # cluster'da}}",
+    "portForwardsAllOther": "{count, plural, one {Diğer cluster'larda # yönlendirme} other {Diğer cluster'larda # yönlendirme}}",
     "activePortForwards": "Etkin Port Yönlendirmeleri",
     "noForwardsMatch": "\"{query}\" ile eşleşen port yönlendirmesi yok",
     "overview": "Genel Bakış",
@@ -471,7 +471,7 @@
     "reconcile": "Uzlaştır",
     "reconcileWithSource": "Source ile Uzlaştır",
     "resumeReconcile": "Sürdür ve Uzlaştır",
-    "forceReconcile": "Uzlaştırmaya Zorla",
+    "forceReconcile": "Zorla Uzlaştır",
     "resetRetries": "Denemeleri Sıfırla",
     "reconcileTriggered": "Uzlaştırma tetiklendi",
     "resumedReconcileTriggered": "Sürdürüldü, uzlaştırma tetiklendi",
@@ -696,8 +696,8 @@
       "description": "Bulanıklık efektli yarı saydam pencere (macOS)",
       "off": "Kapalı",
       "standard": "Standart",
-      "more": "Fazla",
-      "extra": "Çok fazla"
+      "more": "Daha fazla",
+      "extra": "Ekstra"
     },
     "animations": {
       "title": "Animasyonlar",
@@ -1205,7 +1205,7 @@
     "apply": "Uygula",
     "applying": "Uygulanıyor...",
     "applySuccess": "Kaynak oluşturuldu",
-    "unsavedChangesKeep": "Kaydedilmemiş değişiklikleriniz var; önce bunları kapatın veya uygulayın",
+    "unsavedChangesKeep": "Kaydedilmemiş değişiklikleriniz var; önce düzenleyiciyi kapatın veya değişiklikleri uygulayın",
     "applyError": "Kaynak oluşturulamadı",
     "categories": {
       "workloads": "İş Yükleri",

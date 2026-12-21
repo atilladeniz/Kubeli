@@ -82,9 +82,23 @@ export function isValidLanguageCode(code: string): code is LanguageCode {
   return languageCodes.includes(code as LanguageCode);
 }
 
-// Best match for a BCP 47 tag: exact ("pt-BR") first, then the base language ("pt-AO" -> "pt").
+// Best match for a BCP 47 tag: language and region first ("pt-Latn-BR" -> "pt-BR"),
+// then the language alone ("pt-AO" -> "pt").
 export function matchLanguageCode(tag: string): LanguageCode | undefined {
-  const lower = tag.toLowerCase();
-  const find = (code: string) => languageCodes.find((c) => c.toLowerCase() === code);
-  return find(lower) ?? find(lower.split("-")[0]);
+  let locale: Intl.Locale;
+  try {
+    locale = new Intl.Locale(tag);
+  } catch {
+    return undefined;
+  }
+  const { language, region } = locale;
+  return (
+    languageCodes.find((code) => code === `${language}-${region}`) ??
+    languageCodes.find((code) => code === language)
+  );
+}
+
+// Tag for Intl and <html lang>. A bare "pt" means Brazilian conventions there.
+export function toIntlLocale(lang: LanguageCode): string {
+  return lang === "pt" ? "pt-PT" : lang;
 }

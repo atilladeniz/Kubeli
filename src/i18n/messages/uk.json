@@ -349,7 +349,7 @@
     "released": "Звільнено",
     "available": "Доступно",
     "attached": "Приєднано",
-    "provisioner": "Постачальник"
+    "provisioner": "Provisioner"
   },
   "configuration": {
     "configMaps": "ConfigMaps",
@@ -1205,7 +1205,7 @@
     "apply": "Застосувати",
     "applying": "Застосування...",
     "applySuccess": "Ресурс створено",
-    "unsavedChangesKeep": "Є незбережені зміни — спершу закрийте або застосуйте їх",
+    "unsavedChangesKeep": "Є незбережені зміни — спершу закрийте редактор або застосуйте зміни",
     "applyError": "Не вдалося створити ресурс",
     "categories": {
       "workloads": "Робочі навантаження",
@@ -1341,7 +1341,7 @@
     "claim": "PVC",
     "storageClass": "STORAGE CLASS",
     "volume": "ТОМ",
-    "provisioner": "ПОСТАЧАЛЬНИК",
+    "provisioner": "PROVISIONER",
     "volumeBindingMode": "РЕЖИМ ПРИВ’ЯЗКИ ТОМУ",
     "expansion": "РОЗШИРЕННЯ",
     "attachRequired": "ПОТРІБНЕ ПРИЄДНАННЯ",

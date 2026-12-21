@@ -52,7 +52,7 @@ export function BulkActionBar<T>({
             className="h-7 px-2"
           >
             <X className="size-3.5" />
-            {t("logs.clear")}
+            {t("resourceList.deselectAll")}
           </Button>
         </div>
         <div className="flex items-center gap-2">
