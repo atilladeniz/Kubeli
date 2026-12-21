@@ -80,7 +80,7 @@ regex = "1.12"
 percent-encoding = "2.3"
 
 # SQLite for AI session persistence
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # MCP (Model Context Protocol) Server
 rmcp = { version = "3.1", features = ["server", "transport-io", "macros"] }
