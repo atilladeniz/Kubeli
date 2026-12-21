@@ -4,6 +4,17 @@ title: Changelog
 # `make release` prepends new entries here automatically.
 ---
 
+## v0.3.93 <span class="text-sm font-normal text-neutral-400 ml-2">2026-12-21</span>
+
+- Added cross-namespace tracing to the resource diagram
+- Added pinned actions to tables
+- Added a setting for automatic update checks
+- Fixed shell reconnects leaving the old event listener active
+- Fixed missing translations in the pod context menu and resolved Vite startup warnings
+- Updated the TLS crypto provider from ring to aws-lc-rs
+- Improved release security by requiring TLS for uploads, hardening the update server, and deploying with scoped FTP accounts
+- Updated dependencies, including higher minimum versions for dompurify and minimatch
+
 ## v0.3.92 <span class="text-sm font-normal text-neutral-400 ml-2">2026-12-02</span>
 
 - Added the option to reorder, hide and resize columns in resource tables
