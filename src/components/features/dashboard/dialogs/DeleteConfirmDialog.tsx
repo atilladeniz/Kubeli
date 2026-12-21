@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { capitalize } from "@/lib/utils";
 
 export interface DeleteDialogState {
   open: boolean;
@@ -33,7 +34,7 @@ export function DeleteConfirmDialog({ state, onClose }: DeleteConfirmDialogProps
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {t("common.delete")} {state?.resourceType}?
+            {t("messages.confirmDeleteTitle", { type: capitalize(state?.resourceType ?? "") })}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {t("messages.confirmDelete", { name: state?.name || "" })}

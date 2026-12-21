@@ -54,13 +54,13 @@ export function AppearanceTab() {
           value={settings.locale || "system"}
           onValueChange={(value) => setLocale(value as Locale)}
         >
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-52">
             <SelectValue placeholder={t("language.system")} />
           </SelectTrigger>
           <SelectContent>
             {locales.map((locale) => (
               <SelectItem key={locale} value={locale}>
-                {localeNames[locale]}
+                {locale === "system" ? t("language.system") : localeNames[locale]}
               </SelectItem>
             ))}
           </SelectContent>
@@ -79,7 +79,7 @@ export function AppearanceTab() {
             updateSettings({ vibrancyLevel: value as VibrancyLevel })
           }
         >
-          <SelectTrigger className="w-32">
+          <SelectTrigger className="w-40">
             <SelectValue>
               {vibrancyLevel === "off" && t("windowBlur.off")}
               {vibrancyLevel === "standard" && t("windowBlur.standard")}

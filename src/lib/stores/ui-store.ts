@@ -23,7 +23,7 @@ export interface AppSettings {
   // Appearance
   theme: Theme;
   vibrancyLevel: VibrancyLevel; // Window blur/transparency level (macOS)
-  locale: Locale; // UI language (en, de)
+  locale: Locale; // UI language, see i18n/config.ts
 
   // General
   defaultNamespace: string;

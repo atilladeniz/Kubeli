@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { useUIStore } from "@/lib/stores/ui-store";
 import { getMessages } from "@/i18n/getMessages";
 import type { Locale, LanguageCode } from "@/i18n/config";
-import { defaultLocale, isValidLanguageCode } from "@/i18n/config";
+import { defaultLocale, isValidLanguageCode, matchLanguageCode, toIntlLocale } from "@/i18n/config";
 
 interface I18nProviderProps {
   children: ReactNode;
@@ -15,14 +15,12 @@ interface I18nProviderProps {
 async function detectSystemLanguage(): Promise<LanguageCode> {
   try {
     // Try Tauri plugin first
-    if (typeof window !== "undefined" && "__TAURI__" in window) {
+    if (typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)) {
       const { locale: osLocale } = await import("@tauri-apps/plugin-os");
       const detected = await osLocale();
       if (detected) {
-        const langCode = detected.split("-")[0].toLowerCase();
-        if (isValidLanguageCode(langCode)) {
-          return langCode;
-        }
+        const match = matchLanguageCode(detected);
+        if (match) return match;
       }
     }
   } catch {
@@ -31,10 +29,8 @@ async function detectSystemLanguage(): Promise<LanguageCode> {
 
   // Fallback to browser language
   if (typeof navigator !== "undefined") {
-    const browserLang = navigator.language.split("-")[0].toLowerCase();
-    if (isValidLanguageCode(browserLang)) {
-      return browserLang;
-    }
+    const match = matchLanguageCode(navigator.language);
+    if (match) return match;
   }
 
   return "en";
@@ -66,6 +62,8 @@ export function I18nProvider({ children }: I18nProviderProps) {
       if (!isCancelled) {
         setMessages(getMessages(lang));
         setResolvedLanguage(lang);
+        // CSS text-transform and font selection depend on it (Turkish i/İ, Greek accents)
+        document.documentElement.lang = toIntlLocale(lang);
       }
     }
 
@@ -78,7 +76,7 @@ export function I18nProvider({ children }: I18nProviderProps) {
 
   return (
     <NextIntlClientProvider
-      locale={resolvedLanguage}
+      locale={toIntlLocale(resolvedLanguage)}
       messages={messages}
       timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
       now={new Date()}

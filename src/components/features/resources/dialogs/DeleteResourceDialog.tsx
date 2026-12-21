@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { capitalize } from "@/lib/utils";
 import { useTranslations } from "next-intl";
 
 interface DeleteResourceDialogProps {
@@ -37,8 +38,8 @@ export function DeleteResourceDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>
             {resourceType === "helm-release"
-              ? `Uninstall "${resourceName}"?`
-              : t("messages.confirmDeleteTitle", { type: resourceType.charAt(0).toUpperCase() + resourceType.slice(1) })}
+              ? t("resourceDetail.uninstallResource", { name: resourceName })
+              : t("messages.confirmDeleteTitle", { type: capitalize(resourceType) })}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {t("messages.confirmDelete", { name: resourceName })}
@@ -56,7 +57,7 @@ export function DeleteResourceDialog({
             onClick={onConfirm}
             className="bg-destructive text-white hover:bg-destructive/90"
           >
-            {resourceType === "helm-release" ? "Uninstall" : t("common.delete")}
+            {resourceType === "helm-release" ? t("helm.uninstall") : t("common.delete")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

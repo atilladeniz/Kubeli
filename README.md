@@ -52,7 +52,7 @@ A modern, beautiful Kubernetes management desktop application with real-time mon
 - **MCP Server** - Model Context Protocol server for IDE integration (VS Code, Cursor, Claude Code)
 - **Helm Releases** - View and manage Helm deployments
 - **Proxy Support** - HTTP/HTTPS/SOCKS5 proxy configuration for corporate environments
-- **Internationalization** - English, German and Simplified Chinese UI ([see languages](#languages))
+- **Internationalization** - UI in 20 locales ([see languages](#languages))
 - **Dark/Light Mode** - Theme support with vibrancy effects
 
 ## Languages
@@ -61,9 +61,26 @@ A modern, beautiful Kubernetes management desktop application with real-time mon
 |----------|-------------|------|------------|
 | English | English | `en` | ![source](https://img.shields.io/badge/source%20language-blue) |
 | German | Deutsch | `de` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Spanish | Español | `es` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| French | Français | `fr` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Italian | Italiano | `it` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Dutch | Nederlands | `nl` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Polish | Polski | `pl` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Portuguese (Portugal) | Português (Portugal) | `pt` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Portuguese (Brazil) | Português (Brasil) | `pt-BR` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Czech | Čeština | `cs` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Greek | Ελληνικά | `el` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Russian | Русский | `ru` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Ukrainian | Українська | `uk` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Turkish | Türkçe | `tr` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Hindi | हिन्दी | `hi` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Indonesian | Bahasa Indonesia | `id` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Vietnamese | Tiếng Việt | `vi` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Japanese | 日本語 | `ja` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
+| Korean | 한국어 | `ko` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
 | Simplified Chinese | 简体中文 | `zh` | ![100%](https://img.shields.io/badge/translated-100%25-brightgreen) |
 
-Coverage counts translated keys against `src/i18n/messages/en.json`. A test fails if a catalog is missing a key. Kubernetes kinds (Pod, Deployment, ConfigMap, ...), acronyms and product names stay in English on purpose.
+Coverage counts translated keys against `src/i18n/messages/en.json`. A test fails if a catalog is missing a key. Many Kubernetes kinds (Pod, Deployment, ConfigMap, ...), acronyms and product names stay in English on purpose.
 
 The app follows your system language by default. You can switch it in **Settings → Appearance → Language**.
 

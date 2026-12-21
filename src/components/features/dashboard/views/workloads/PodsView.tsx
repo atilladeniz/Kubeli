@@ -133,7 +133,7 @@ export function PodsView() {
   const podBulkActions: BulkAction<PodInfo>[] = useMemo(() => [
     {
       key: "delete",
-      label: "Delete",
+      label: t("resourceList.deleteSelected"),
       icon: <Trash2 className="size-3.5" />,
       variant: "destructive",
       onAction: async (pods) => {
@@ -150,7 +150,7 @@ export function PodsView() {
         }
       },
     },
-  ], [refresh, isWatching]);
+  ], [t, refresh, isWatching]);
 
   const handleOpenShell = useCallback((pod: PodInfo) => {
     addTab(pod.namespace, pod.name);
