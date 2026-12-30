@@ -1,6 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { KubeconfigTab } from "../KubeconfigTab";
+import { KubeconfigTab, formatKubeconfigDisplayPath } from "../KubeconfigTab";
+
+const mockHomeDir = jest.fn();
+jest.mock("@tauri-apps/api/path", () => ({
+  homeDir: () => mockHomeDir(),
+}));
 
 // Mock next-intl
 jest.mock("next-intl", () => ({
@@ -50,6 +55,7 @@ const defaultSourceInfos = [
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHomeDir.mockRejectedValue(new Error("Not in Tauri"));
   mockGetKubeconfigSources.mockResolvedValue(defaultConfig);
   mockListKubeconfigSources.mockResolvedValue(defaultSourceInfos);
   mockFetchClusters.mockResolvedValue(undefined);
@@ -241,5 +247,73 @@ describe("KubeconfigTab", () => {
     await waitFor(() => {
       expect(screen.getByText(/Store error/)).toBeInTheDocument();
     });
+  });
+
+  it("displays home-relative paths with ~ while deleting by full path", async () => {
+    mockHomeDir.mockResolvedValue("/home/user/");
+    mockListKubeconfigSources.mockResolvedValue([
+      {
+        path: "/home/user/.kube",
+        source_type: "folder",
+        file_count: 2,
+        context_count: 3,
+        valid: true,
+        error: null,
+        is_default: false,
+      },
+    ]);
+    mockRemoveKubeconfigSource.mockResolvedValue(defaultConfig);
+
+    const user = userEvent.setup();
+    render(<KubeconfigTab />);
+
+    await waitFor(() => {
+      expect(screen.getByText("~/.kube")).toBeInTheDocument();
+    });
+
+    const deleteBtn = screen
+      .queryAllByRole("button")
+      .find((btn) => btn.querySelector("svg.lucide-trash-2") !== null)!;
+    await user.click(deleteBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText("kubeconfig.sources.delete"));
+
+    await waitFor(() => {
+      expect(mockRemoveKubeconfigSource).toHaveBeenCalledWith("/home/user/.kube");
+    });
+  });
+});
+
+describe("formatKubeconfigDisplayPath", () => {
+  it("replaces home directory prefix with ~", () => {
+    expect(formatKubeconfigDisplayPath("/Users/alice/.kube/config", "/Users/alice")).toBe(
+      "~/.kube/config",
+    );
+    expect(formatKubeconfigDisplayPath("/Users/alice/.kube", "/Users/alice/")).toBe(
+      "~/.kube",
+    );
+    expect(formatKubeconfigDisplayPath("/Users/alice", "/Users/alice")).toBe("~");
+  });
+
+  it("does not replace partial sibling directory prefixes or unrelated paths", () => {
+    expect(formatKubeconfigDisplayPath("/Users/alice2/.kube", "/Users/alice")).toBe(
+      "/Users/alice2/.kube",
+    );
+    expect(formatKubeconfigDisplayPath("/etc/rancher/k3s.yaml", "/Users/alice")).toBe(
+      "/etc/rancher/k3s.yaml",
+    );
+    expect(formatKubeconfigDisplayPath("/Users/alice/.kube", null)).toBe(
+      "/Users/alice/.kube",
+    );
+  });
+
+  it("handles Windows home paths", () => {
+    expect(
+      formatKubeconfigDisplayPath("C:\\Users\\alice\\.kube\\config", "C:\\Users\\alice\\"),
+    ).toBe("~\\.kube\\config");
   });
 });

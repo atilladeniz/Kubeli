@@ -97,10 +97,33 @@ impl KubeConfig {
             .unwrap_or_else(|| PathBuf::from("~/.kube/config"))
     }
 
+    /// Expand a leading `~`, `~/`, or `~\` to the user's home directory.
+    /// Leaves `~otheruser/...` and paths without a home directory unchanged.
+    pub fn expand_tilde(path: &str) -> String {
+        Self::expand_tilde_with_home(path, dirs::home_dir())
+    }
+
+    fn expand_tilde_with_home(path: &str, home: Option<PathBuf>) -> String {
+        let Some(home) = home else {
+            return path.to_string();
+        };
+        if path == "~" {
+            return home.display().to_string();
+        }
+        if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+            if rest.is_empty() {
+                return home.display().to_string();
+            }
+            return home.join(rest).display().to_string();
+        }
+        path.to_string()
+    }
+
     /// Check whether a given path is the default kubeconfig source
     pub fn is_default_source(path: &str) -> bool {
         let default = Self::default_path();
-        default.as_path() == path
+        let expanded = Self::expand_tilde(path);
+        default.as_path() == std::path::Path::new(&expanded)
     }
 
     /// Load kubeconfig from default path
@@ -669,8 +692,41 @@ contexts:
     fn test_is_default_source() {
         let default_path = KubeConfig::default_path().display().to_string();
         assert!(KubeConfig::is_default_source(&default_path));
+        assert!(KubeConfig::is_default_source("~/.kube/config"));
         assert!(!KubeConfig::is_default_source("/some/other/path"));
         assert!(!KubeConfig::is_default_source(""));
+    }
+
+    #[test]
+    fn test_expand_tilde_with_home() {
+        let home = Some(PathBuf::from("/Users/alice"));
+        assert_eq!(
+            KubeConfig::expand_tilde_with_home("~", home.clone()),
+            "/Users/alice"
+        );
+        assert_eq!(
+            KubeConfig::expand_tilde_with_home("~/", home.clone()),
+            "/Users/alice"
+        );
+        assert_eq!(
+            KubeConfig::expand_tilde_with_home("~/.kube/config", home.clone()),
+            PathBuf::from("/Users/alice")
+                .join(".kube/config")
+                .display()
+                .to_string()
+        );
+        assert_eq!(
+            KubeConfig::expand_tilde_with_home("~other/.kube", home.clone()),
+            "~other/.kube"
+        );
+        assert_eq!(
+            KubeConfig::expand_tilde_with_home("/etc/kubeconfig", home),
+            "/etc/kubeconfig"
+        );
+        assert_eq!(
+            KubeConfig::expand_tilde_with_home("~/.kube/config", None),
+            "~/.kube/config"
+        );
     }
 
     #[test]
