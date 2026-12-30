@@ -44,11 +44,29 @@ import {
 } from "@/lib/tauri/commands";
 import { useClusterStore } from "@/lib/stores/cluster-store";
 
+export function formatKubeconfigDisplayPath(
+  path: string,
+  homePath: string | null,
+): string {
+  if (!homePath) return path;
+  const normalizedHome = homePath.replace(/[/\\]+$/, "");
+  if (!normalizedHome) return path;
+  if (path === normalizedHome) return "~";
+  if (
+    path.startsWith(`${normalizedHome}/`) ||
+    path.startsWith(`${normalizedHome}\\`)
+  ) {
+    return `~${path.slice(normalizedHome.length)}`;
+  }
+  return path;
+}
+
 export function KubeconfigTab() {
   const t = useTranslations("settings");
   const fetchClusters = useClusterStore((s) => s.fetchClusters);
   const [config, setConfig] = useState<KubeconfigSourcesConfig | null>(null);
   const [sourceInfos, setSourceInfos] = useState<KubeconfigSourceInfo[]>([]);
+  const [homePath, setHomePath] = useState<string | null>(null);
   const [showPathInput, setShowPathInput] = useState(false);
   const [manualPath, setManualPath] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +74,14 @@ export function KubeconfigTab() {
 
   const loadSources = useCallback(async () => {
     try {
-      const [cfg, infos] = await Promise.all([
+      const [cfg, infos, home] = await Promise.all([
         getKubeconfigSources(),
         listKubeconfigSources(),
+        import("@tauri-apps/api/path")
+          .then(({ homeDir }) => homeDir())
+          .catch(() => null),
       ]);
+      if (home) setHomePath(home);
       setConfig(cfg);
       setSourceInfos(infos);
       setError(null);
@@ -160,56 +182,60 @@ export function KubeconfigTab() {
         </div>
 
         {/* Source list */}
-        <div className="space-y-2">
-          {sourceInfos.map((info) => (
-            <div
-              key={info.path}
-              className="flex items-center gap-3 p-3 rounded-lg border bg-card"
-            >
-              <div className="shrink-0">
-                {info.source_type === "folder" ? (
-                  <Folder className="h-4 w-4 text-muted-foreground" />
-                ) : (
-                  <File className="h-4 w-4 text-muted-foreground" />
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-mono truncate">{info.path}</p>
-                <div className="flex items-center gap-2 mt-0.5">
-                  {info.valid ? (
-                    <span className="flex items-center gap-1 text-xs text-green-500">
-                      <CheckCircle2 className="h-3 w-3" />
-                      {info.file_count}{" "}
-                      {info.file_count === 1
-                        ? t("kubeconfig.sources.file")
-                        : t("kubeconfig.sources.files")}
-                      ,{" "}
-                      {info.context_count}{" "}
-                      {info.context_count === 1
-                        ? t("kubeconfig.sources.context")
-                        : t("kubeconfig.sources.contexts")}
-                    </span>
+        {sourceInfos.length > 0 && (
+          <div className="space-y-2">
+            {sourceInfos.map((info) => (
+              <div
+                key={info.path}
+                className="flex items-center gap-3 p-3 rounded-lg border bg-card"
+              >
+                <div className="shrink-0">
+                  {info.source_type === "folder" ? (
+                    <Folder className="h-4 w-4 text-muted-foreground" />
                   ) : (
-                    <span className="flex items-center gap-1 text-xs text-destructive">
-                      <AlertCircle className="h-3 w-3" />
-                      {info.error || t("kubeconfig.sources.invalid")}
-                    </span>
+                    <File className="h-4 w-4 text-muted-foreground" />
                   )}
                 </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-mono truncate" title={info.path}>
+                    {formatKubeconfigDisplayPath(info.path, homePath)}
+                  </p>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    {info.valid ? (
+                      <span className="flex items-center gap-1 text-xs text-green-500">
+                        <CheckCircle2 className="h-3 w-3" />
+                        {info.file_count}{" "}
+                        {info.file_count === 1
+                          ? t("kubeconfig.sources.file")
+                          : t("kubeconfig.sources.files")}
+                        ,{" "}
+                        {info.context_count}{" "}
+                        {info.context_count === 1
+                          ? t("kubeconfig.sources.context")
+                          : t("kubeconfig.sources.contexts")}
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1 text-xs text-destructive">
+                        <AlertCircle className="h-3 w-3" />
+                        {info.error || t("kubeconfig.sources.invalid")}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {!info.is_default && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0 h-8 w-8"
+                    onClick={() => setDeleteTarget(info.path)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
               </div>
-              {!info.is_default && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 h-8 w-8"
-                  onClick={() => setDeleteTarget(info.path)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         {/* Add buttons */}
         <div className="flex gap-2 flex-wrap">
@@ -279,7 +305,9 @@ export function KubeconfigTab() {
             <AlertDialogDescription>
               {t("kubeconfig.sources.deleteDescription")}
               <span className="block mt-1 font-mono text-xs">
-                {deleteTarget}
+                {deleteTarget
+                  ? formatKubeconfigDisplayPath(deleteTarget, homePath)
+                  : null}
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
